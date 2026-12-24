@@ -3210,6 +3210,41 @@ function App() {
     localStorage.setItem(KEY, JSON.stringify(s));
     document.body.className = "theme-" + s.theme;
   }, [s]);
+  /* Apply the synced Life plan (life-docs.json, refreshed every six hours from the claude.ai planner). */
+  useEffect(() => {
+    const BASE = new Set([...LIFE.apps.map(a => a[0]), ...LIFE.wishes.map(w => w[0]), ...LIFE.found.map(f => f.id), ...LIFE.planned.map(p => p.id), ...LIFE.events.map(e => e.id), ...LIFE.goals.map(g => g.id)]);
+    fetch("life-docs.json", {
+      cache: "no-store"
+    }).then(r => r.ok ? r.json() : null).then(docs => {
+      if (!docs || !Array.isArray(docs.items)) return;
+      update(n => {
+        n.life.syncedAt = docs.syncedAt || null;
+        docs.items.forEach(d => {
+          const data = d.data || {};
+          const over = {
+            ...(n.life.over[d.id] || {}),
+            ...data
+          };
+          if (data.removed && !data.removedAt) over.removedAt = (d.updatedAt || "").slice(0, 10) || today();
+          n.life.over[d.id] = over;
+          if (data.kind === "found" && !BASE.has(d.id) && !n.life.extra.some(x => x.id === d.id)) {
+            n.life.extra.push({
+              id: d.id,
+              title: data.title || "Untitled",
+              url: data.url,
+              note: data.note || "",
+              pri: data.pri ?? 2,
+              from: data.from,
+              to: data.to || data.from,
+              due: data.due,
+              status: 4
+            });
+          }
+        });
+      });
+    }).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useEffect(() => {
     const f = () => setHash(location.hash || "#today");
     window.addEventListener("hashchange", f);
