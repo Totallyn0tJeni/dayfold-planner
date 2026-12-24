@@ -936,16 +936,33 @@ function TodayPage({
   }))) : /*#__PURE__*/React.createElement("p", {
     className: "empty"
   }, "No habits yet. Add some on the Habits page."))), /*#__PURE__*/React.createElement("div", {
-    className: "grid2"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "card"
-  }, /*#__PURE__*/React.createElement("h2", null, "Water"), /*#__PURE__*/React.createElement("p", {
+    className: "quick"
+  }, /*#__PURE__*/React.createElement("a", {
+    className: "qcard",
+    href: "#journal"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "qicon"
+  }, "\u270E"), /*#__PURE__*/React.createElement("b", null, "Write by hand"), /*#__PURE__*/React.createElement("span", {
+    className: "muted"
+  }, "Draw in your journal")), /*#__PURE__*/React.createElement("div", {
+    className: "qcard"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "qicon"
+  }, "\uD83D\uDCA7"), /*#__PURE__*/React.createElement("b", null, "Pour a glass"), /*#__PURE__*/React.createElement("span", {
     className: "muted"
   }, s.water[selected] || 0, " of 8 glasses"), /*#__PURE__*/React.createElement(Glasses, {
     s: s,
     update: update,
     d: selected
   })), /*#__PURE__*/React.createElement("div", {
+    className: "qcard"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "qicon"
+  }, "\u273F"), /*#__PURE__*/React.createElement("b", null, "Keep a habit"), /*#__PURE__*/React.createElement("span", {
+    className: "muted"
+  }, done, " of ", s.habits.length, " done today"))), /*#__PURE__*/React.createElement("div", {
+    className: "grid2"
+  }, /*#__PURE__*/React.createElement("div", {
     className: "card"
   }, /*#__PURE__*/React.createElement("h2", null, "Day summary"), /*#__PURE__*/React.createElement("p", null, fmtMoney(spent), " spent"), /*#__PURE__*/React.createElement("p", {
     className: "muted"

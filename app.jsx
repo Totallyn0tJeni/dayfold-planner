@@ -353,8 +353,12 @@ function TodayPage({ s, update, selected, setSelected }) {
           : <p className="empty">No habits yet. Add some on the Habits page.</p>}
       </div>
     </div>
+    <div className="quick">
+      <a className="qcard" href="#journal"><span className="qicon">✎</span><b>Write by hand</b><span className="muted">Draw in your journal</span></a>
+      <div className="qcard"><span className="qicon">💧</span><b>Pour a glass</b><span className="muted">{s.water[selected] || 0} of 8 glasses</span><Glasses s={s} update={update} d={selected} /></div>
+      <div className="qcard"><span className="qicon">✿</span><b>Keep a habit</b><span className="muted">{done} of {s.habits.length} done today</span></div>
+    </div>
     <div className="grid2">
-      <div className="card"><h2>Water</h2><p className="muted">{s.water[selected] || 0} of 8 glasses</p><Glasses s={s} update={update} d={selected} /></div>
       <div className="card"><h2>Day summary</h2><p>{fmtMoney(spent)} spent</p>
         <p className="muted">Sleep last night: <SleepInput s={s} update={update} d={selected} /> hours</p></div>
     </div>
