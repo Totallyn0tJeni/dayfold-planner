@@ -175,3 +175,9 @@ h1::after { content: " ✿" !important; }
 .qcard b { font-family: "Fraunces", Georgia, serif; font-size: 17px; }
 .qicon { font-size: 22px; }
 .qcard .glasses { margin-top: 6px; }
+aside { height: auto !important; min-height: 0 !important; border-right: 0 !important; }
+aside .side-foot { position: static !important; display: block; }
+main { min-height: 0 !important; }
+aside .side-foot { display: none !important; }
+aside nav { scrollbar-width: none; }
+aside nav::-webkit-scrollbar { display: none; }
