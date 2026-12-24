@@ -4,7 +4,9 @@ const {
   useEffect
 } = React;
 const KEY = "dayfold.planner.v1";
-const THEMES = [["blossom", "Cherry blossom"], ["sea", "Open sea"], ["desert", "Desert light"], ["night", "Night lake"]];
+const THEMES = [["blossom", "Cherry blossom"], ["sea", "Open sea"], ["desert", "Desert light"], ["night", "Night lake"], ["lantern", "Lantern festival"], ["coral", "Coral reef"], ["morning", "Morning valley"], ["moonlight", "Moonlight"]];
+const PENS = ["#3b2a33", "#b8336a", "#2f6f8f"];
+const TEMPLATES = [["Yearly goals", "Top three for the year\n1.\n2.\n3.\n\nWhat would make this year a good one?\n"], ["Monthly money", "Income this month:\nFixed bills:\nGroceries budget:\nSavings goal:\nWhat cost more than planned?\n"], ["Food log", "Breakfast:\nLunch:\nDinner:\nSnacks:\nWater (glasses):\nHow I felt after eating:\n"], ["Contacts and websites", "Name, role, how we know each other:\n\nWebsites and logins (do not write passwords here):\n"], ["Reading notes", "Book:\nAuthor:\nWhat I learned:\nQuotes to keep:\nNext step:\n"], ["Trip planner", "Where:\nWhen:\nBudget:\nThings to book:\nPacking list:\n"]];
 const MOODS = ["", "Rough", "Low", "Okay", "Good", "Great"];
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const WK = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
@@ -72,7 +74,9 @@ function defaults() {
       saved: 0
     },
     reviews: {},
-    life: null
+    life: null,
+    vision: [],
+    books: []
   };
 }
 function lifeDefaults() {
@@ -122,6 +126,22 @@ function journalFor(n, d) {
     goals: ""
   };
   return n.journal[d];
+}
+function habitTotalKept(s) {
+  let c = 0;
+  Object.keys(s.habitLog).forEach(d => Object.keys(s.habitLog[d] || {}).forEach(id => {
+    if (s.habitLog[d][id]) c++;
+  }));
+  return c;
+}
+function activeDays(s) {
+  return Object.keys(s.habitLog).filter(d => Object.values(s.habitLog[d] || {}).some(Boolean)).length;
+}
+function treeStage(days) {
+  if (days >= 21) return "Full grown";
+  if (days >= 7) return "Young tree";
+  if (days >= 3) return "Sapling";
+  return "Seed";
 }
 
 /* ---------- Quick entry: "Dentist Friday 3pm", "Coffee $4.50", "tomorrow call mom" ---------- */
@@ -338,6 +358,46 @@ function eventsOn(s, d) {
   }));
   return [...mine, ...life].sort((a, b) => (a.start || "").localeCompare(b.start || ""));
 }
+function NextFor({
+  s,
+  update
+}) {
+  const now = new Date(),
+    t = today(),
+    hhmm = pad(now.getHours()) + ":" + pad(now.getMinutes());
+  const todays = s.events.filter(e => e.date === t && !e.done);
+  const timed = todays.filter(e => e.start && e.start >= hhmm).sort((a, b) => a.start.localeCompare(b.start));
+  const open = todays.filter(e => e.kind === "task" && !e.start);
+  const pick = timed[0] || open[0];
+  const lifeNext = lifeDayItems(s.life, t).find(x => x.exam);
+  if (!pick && !lifeNext) return /*#__PURE__*/React.createElement("div", {
+    className: "card"
+  }, /*#__PURE__*/React.createElement("b", null, "Next for you"), /*#__PURE__*/React.createElement("p", {
+    className: "muted",
+    style: {
+      margin: "6px 0 0"
+    }
+  }, "Nothing else is due today. Enjoy the open time."));
+  return /*#__PURE__*/React.createElement("div", {
+    className: "card next"
+  }, /*#__PURE__*/React.createElement("b", null, "Next for you"), pick ? /*#__PURE__*/React.createElement("p", {
+    style: {
+      margin: "6px 0 0"
+    }
+  }, pick.start ? pick.start + " · " : "", pick.title) : /*#__PURE__*/React.createElement("p", {
+    style: {
+      margin: "6px 0 0"
+    }
+  }, lifeNext.title, " (", lifeNext.note || "today", ")"), pick && /*#__PURE__*/React.createElement("button", {
+    style: {
+      marginTop: 8
+    },
+    onClick: () => update(n => {
+      const x = n.events.find(v => v.id === pick.id);
+      if (x) x.done = true;
+    })
+  }, "Mark done"));
+}
 function Strip({
   selected,
   setSelected
@@ -465,12 +525,20 @@ function TodayPage({
     className: "sub"
   }, isToday ? fmtLong(selected) : /*#__PURE__*/React.createElement(React.Fragment, null, "Planning ahead \xB7 ", /*#__PURE__*/React.createElement("button", {
     onClick: () => setSelected(today())
-  }, "Back to today"))), /*#__PURE__*/React.createElement(Strip, {
+  }, "Back to today"))), /*#__PURE__*/React.createElement("p", {
+    className: "muted",
+    style: {
+      marginTop: -4
+    }
+  }, activeDays(s), " day streak of any habit \xB7 ", habitTotalKept(s), " habit ticks in all \xB7 ", s.habits.filter(x => habitDone(s, x.id, today())).length, " of ", s.habits.length, " habits done today"), /*#__PURE__*/React.createElement(Strip, {
     selected: selected,
     setSelected: setSelected
   }), flash && /*#__PURE__*/React.createElement("div", {
     className: "flash"
-  }, flash), /*#__PURE__*/React.createElement("div", {
+  }, flash), /*#__PURE__*/React.createElement(NextFor, {
+    s: s,
+    update: update
+  }), /*#__PURE__*/React.createElement("div", {
     className: "card"
   }, /*#__PURE__*/React.createElement("form", {
     className: "formline",
@@ -538,6 +606,12 @@ function CalendarPage({
 }) {
   const days = weekDays(selected),
     t = today();
+  const [view, setView] = useState("week");
+  const monthStart = selected.slice(0, 8) + "01";
+  const monthDays = Array.from({
+    length: new Date(parseYmd(monthStart).getFullYear(), parseYmd(monthStart).getMonth() + 1, 0).getDate()
+  }, (_, i) => addDays(monthStart, i));
+  const lead = (parseYmd(monthStart).getDay() + 6) % 7;
   const [title, setTitle] = useState("");
   const [date, setDate] = useState("");
   const [start, setStart] = useState("");
@@ -561,20 +635,57 @@ function CalendarPage({
   };
   return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("h1", null, "Calendar"), /*#__PURE__*/React.createElement("p", {
     className: "sub"
-  }, "Week of ", fmtShort(days[0]), " to ", fmtShort(days[6])), /*#__PURE__*/React.createElement("div", {
+  }, view === "month" ? parseYmd(monthStart).toLocaleDateString(undefined, {
+    month: "long",
+    year: "numeric"
+  }) : view === "day" ? fmtLong(selected) : "Week of " + fmtShort(days[0]) + " to " + fmtShort(days[6])), /*#__PURE__*/React.createElement("div", {
     className: "row",
     style: {
       marginBottom: 14
     }
   }, /*#__PURE__*/React.createElement("button", {
-    onClick: () => setSelected(addDays(selected, -7))
-  }, "\u2039 Previous week"), /*#__PURE__*/React.createElement("button", {
-    onClick: () => setSelected(addDays(selected, 7))
-  }, "Next week \u203A"), /*#__PURE__*/React.createElement("button", {
+    onClick: () => setSelected(addDays(selected, view === "month" ? -30 : view === "day" ? -1 : -7))
+  }, "\u2039 Previous"), /*#__PURE__*/React.createElement("button", {
+    onClick: () => setSelected(addDays(selected, view === "month" ? 30 : view === "day" ? 1 : 7))
+  }, "Next \u203A"), /*#__PURE__*/React.createElement("button", {
     onClick: () => setSelected(today())
-  }, "This week")), /*#__PURE__*/React.createElement("div", {
-    className: "week"
-  }, days.map((x, i) => /*#__PURE__*/React.createElement("div", {
+  }, "Today"), /*#__PURE__*/React.createElement("span", {
+    style: {
+      flex: 1
+    }
+  }), ["day", "week", "month"].map(v => /*#__PURE__*/React.createElement("button", {
+    key: v,
+    className: view === v ? "primary" : "",
+    onClick: () => setView(v)
+  }, v[0].toUpperCase() + v.slice(1)))), view === "month" ? /*#__PURE__*/React.createElement("div", {
+    className: "card"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "lp-grid"
+  }, ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map(d => /*#__PURE__*/React.createElement("div", {
+    key: d,
+    className: "muted",
+    style: {
+      textAlign: "center",
+      fontSize: 12
+    }
+  }, d)), Array.from({
+    length: lead
+  }, (_, i) => /*#__PURE__*/React.createElement("span", {
+    key: "p" + i
+  })), monthDays.map(x => /*#__PURE__*/React.createElement("button", {
+    key: x,
+    className: "lp-day" + (x === t ? " today" : "") + (x === selected ? " sel" : ""),
+    onClick: () => setSelected(x)
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "n"
+  }, parseYmd(x).getDate()), /*#__PURE__*/React.createElement("span", {
+    className: "muted",
+    style: {
+      fontSize: 11
+    }
+  }, eventsOn(s, x).length ? eventsOn(s, x).length + " planned" : ""))))) : /*#__PURE__*/React.createElement("div", {
+    className: view === "day" ? "" : "week"
+  }, (view === "day" ? [selected] : days).map((x, i) => /*#__PURE__*/React.createElement("div", {
     key: x,
     className: "card daycol"
   }, /*#__PURE__*/React.createElement("h3", {
@@ -662,6 +773,14 @@ function JournalPage({
     placeholder: "What were you working toward?",
     onChange: e => update(n => {
       journalFor(n, selected).goals = e.target.value;
+    })
+  })), /*#__PURE__*/React.createElement("div", {
+    className: "card"
+  }, /*#__PURE__*/React.createElement("h3", null, "Draw by hand"), /*#__PURE__*/React.createElement(DrawPad, {
+    key: selected,
+    saved: j.drawing || "",
+    onSave: url => update(n => {
+      if (url) journalFor(n, selected).drawing = url;else delete journalFor(n, selected).drawing;
     })
   })), /*#__PURE__*/React.createElement("div", {
     className: "card"
@@ -1664,6 +1783,292 @@ function LifePage({
     className: "empty"
   }, "Nothing removed."))));
 }
+function DrawPad({
+  saved,
+  onSave
+}) {
+  const ref = React.useRef(null);
+  const drawing = React.useRef(false),
+    last = React.useRef(null);
+  const [pen, setPen] = useState(PENS[0]);
+  useEffect(() => {
+    if (!saved) return;
+    const c = ref.current,
+      img = new Image();
+    img.onload = () => c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    img.src = saved;
+  }, []);
+  const pos = e => {
+    const r = ref.current.getBoundingClientRect();
+    return [(e.clientX - r.left) * ref.current.width / r.width, (e.clientY - r.top) * ref.current.height / r.height];
+  };
+  const down = e => {
+    drawing.current = true;
+    last.current = pos(e);
+    ref.current.setPointerCapture(e.pointerId);
+  };
+  const move = e => {
+    if (!drawing.current) return;
+    const ctx = ref.current.getContext("2d"),
+      p = pos(e);
+    ctx.strokeStyle = pen;
+    ctx.lineWidth = 3;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(last.current[0], last.current[1]);
+    ctx.lineTo(p[0], p[1]);
+    ctx.stroke();
+    last.current = p;
+  };
+  const up = () => {
+    if (!drawing.current) return;
+    drawing.current = false;
+    onSave(ref.current.toDataURL());
+  };
+  const clear = () => {
+    const c = ref.current;
+    c.getContext("2d").clearRect(0, 0, c.width, c.height);
+    onSave("");
+  };
+  return /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    className: "pill-row",
+    style: {
+      marginBottom: 8
+    }
+  }, PENS.map(c => /*#__PURE__*/React.createElement("button", {
+    key: c,
+    "aria-label": "Pen colour " + c,
+    onClick: () => setPen(c),
+    style: {
+      background: c,
+      width: 28,
+      height: 28,
+      borderRadius: 14,
+      border: pen === c ? "3px solid var(--accent)" : "1px solid var(--line)"
+    }
+  })), /*#__PURE__*/React.createElement("button", {
+    onClick: clear
+  }, "Clear")), /*#__PURE__*/React.createElement("canvas", {
+    ref: ref,
+    width: 800,
+    height: 300,
+    className: "pad",
+    onPointerDown: down,
+    onPointerMove: move,
+    onPointerUp: up,
+    onPointerLeave: up
+  }));
+}
+function VisionPage({
+  s,
+  update
+}) {
+  const [title, setTitle] = useState("");
+  const [img, setImg] = useState("");
+  const addPic = e => {
+    const f = e.target.files[0];
+    if (!f) return;
+    if (f.size > 400000) {
+      alert("Please pick a picture under 400 KB so it saves in this browser.");
+      return;
+    }
+    const r = new FileReader();
+    r.onload = () => setImg(r.result);
+    r.readAsDataURL(f);
+  };
+  return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("h1", null, "Vision board"), /*#__PURE__*/React.createElement("p", {
+    className: "sub"
+  }, "Goals, places and things you want. Tick them off as they happen."), /*#__PURE__*/React.createElement("div", {
+    className: "card"
+  }, /*#__PURE__*/React.createElement("form", {
+    className: "formline",
+    onSubmit: e => {
+      e.preventDefault();
+      if (!title.trim()) return;
+      update(n => {
+        n.vision.push({
+          id: uid(),
+          title: title.trim(),
+          img,
+          done: false
+        });
+      });
+      setTitle("");
+      setImg("");
+    }
+  }, /*#__PURE__*/React.createElement("input", {
+    value: title,
+    onChange: e => setTitle(e.target.value),
+    placeholder: "A dream, place or goal"
+  }), /*#__PURE__*/React.createElement("input", {
+    type: "file",
+    accept: "image/*",
+    onChange: addPic
+  }), /*#__PURE__*/React.createElement("button", {
+    className: "primary"
+  }, "Add to board"))), /*#__PURE__*/React.createElement("div", {
+    className: "vgrid"
+  }, s.vision.map(v => /*#__PURE__*/React.createElement("div", {
+    className: "card vcard",
+    key: v.id
+  }, v.img ? /*#__PURE__*/React.createElement("img", {
+    src: v.img,
+    alt: ""
+  }) : /*#__PURE__*/React.createElement("div", {
+    className: "vblank"
+  }), /*#__PURE__*/React.createElement("div", {
+    className: "row",
+    style: {
+      justifyContent: "space-between",
+      marginTop: 8
+    }
+  }, /*#__PURE__*/React.createElement("label", {
+    className: "row"
+  }, /*#__PURE__*/React.createElement("input", {
+    type: "checkbox",
+    checked: v.done,
+    onChange: () => update(n => {
+      const x = n.vision.find(q => q.id === v.id);
+      x.done = !x.done;
+    })
+  }), /*#__PURE__*/React.createElement("span", {
+    className: v.done ? "done" : ""
+  }, /*#__PURE__*/React.createElement("b", null, v.title))), /*#__PURE__*/React.createElement("button", {
+    className: "danger",
+    "aria-label": "Remove",
+    onClick: () => update(n => {
+      n.vision = n.vision.filter(q => q.id !== v.id);
+    })
+  }, "\xD7"))))), !s.vision.length && /*#__PURE__*/React.createElement("p", {
+    className: "empty"
+  }, "Nothing on the board yet."));
+}
+function LibraryPage({
+  s,
+  update
+}) {
+  const [title, setTitle] = useState("");
+  const [total, setTotal] = useState("");
+  const open = s.books.filter(b => b.status !== "done");
+  const closed = s.books.filter(b => b.status === "done");
+  const bar = b => Math.min(100, Math.round((b.read || 0) / Math.max(1, b.total) * 100));
+  const card = b => /*#__PURE__*/React.createElement("div", {
+    className: "card",
+    key: b.id
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "row",
+    style: {
+      justifyContent: "space-between"
+    }
+  }, /*#__PURE__*/React.createElement("b", null, b.title), /*#__PURE__*/React.createElement("button", {
+    className: "danger",
+    "aria-label": "Remove book",
+    onClick: () => update(n => {
+      n.books = n.books.filter(x => x.id !== b.id);
+    })
+  }, "\xD7")), /*#__PURE__*/React.createElement("p", {
+    className: "muted"
+  }, b.read || 0, " of ", b.total, " pages \xB7 ", bar(b), "%"), /*#__PURE__*/React.createElement("div", {
+    className: "bar"
+  }, /*#__PURE__*/React.createElement("i", {
+    style: {
+      width: bar(b) + "%"
+    }
+  })), b.status === "done" ? /*#__PURE__*/React.createElement("p", {
+    style: {
+      margin: "8px 0 0"
+    }
+  }, "Finished. Well done.") : /*#__PURE__*/React.createElement("div", {
+    className: "pill-row",
+    style: {
+      marginTop: 8
+    }
+  }, /*#__PURE__*/React.createElement("button", {
+    onClick: () => update(n => {
+      const x = n.books.find(q => q.id === b.id);
+      x.read = Math.min(x.total, (x.read || 0) + 10);
+    })
+  }, "Read 10 pages"), /*#__PURE__*/React.createElement("button", {
+    className: "primary",
+    onClick: () => update(n => {
+      const x = n.books.find(q => q.id === b.id);
+      x.read = x.total;
+      x.status = "done";
+    })
+  }, "Close the book")));
+  return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("h1", null, "Library"), /*#__PURE__*/React.createElement("p", {
+    className: "sub"
+  }, "What you are reading, how far you have got, and what you have finished."), /*#__PURE__*/React.createElement("div", {
+    className: "card"
+  }, /*#__PURE__*/React.createElement("form", {
+    className: "formline",
+    onSubmit: e => {
+      e.preventDefault();
+      const t = Number(total);
+      if (!title.trim() || !(t > 0)) return;
+      update(n => {
+        n.books.push({
+          id: uid(),
+          title: title.trim(),
+          total: t,
+          read: 0,
+          status: "reading"
+        });
+      });
+      setTitle("");
+      setTotal("");
+    }
+  }, /*#__PURE__*/React.createElement("input", {
+    value: title,
+    onChange: e => setTitle(e.target.value),
+    placeholder: "Book title"
+  }), /*#__PURE__*/React.createElement("input", {
+    type: "number",
+    min: "1",
+    value: total,
+    onChange: e => setTotal(e.target.value),
+    placeholder: "Pages"
+  }), /*#__PURE__*/React.createElement("button", {
+    className: "primary"
+  }, "Add book"))), /*#__PURE__*/React.createElement("div", {
+    className: "grid2"
+  }, open.map(card)), closed.length > 0 && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("h2", null, "Finished"), /*#__PURE__*/React.createElement("div", {
+    className: "grid2"
+  }, closed.map(card))), !s.books.length && /*#__PURE__*/React.createElement("p", {
+    className: "empty"
+  }, "No books yet."));
+}
+function TemplatesPage({
+  update
+}) {
+  return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("h1", null, "Templates"), /*#__PURE__*/React.createElement("p", {
+    className: "sub"
+  }, "Start a page from a template. It opens as a note you can change."), /*#__PURE__*/React.createElement("div", {
+    className: "grid3"
+  }, TEMPLATES.map(([name, body]) => /*#__PURE__*/React.createElement("div", {
+    className: "card",
+    key: name
+  }, /*#__PURE__*/React.createElement("h3", {
+    style: {
+      margin: "0 0 8px"
+    }
+  }, name), /*#__PURE__*/React.createElement("button", {
+    className: "primary",
+    onClick: () => {
+      const id = uid();
+      update(n => {
+        n.notes.push({
+          id,
+          title: name,
+          body,
+          updated: Date.now()
+        });
+        n.openNote = id;
+      });
+      location.hash = "#notes";
+    }
+  }, "Start this page")))));
+}
 function SettingsPage({
   s,
   update,
@@ -1734,7 +2139,7 @@ function SettingsPage({
 }
 
 /* ---------- App shell ---------- */
-const PAGES = [["today", "Today", TodayPage], ["calendar", "Calendar", CalendarPage], ["life", "Life plan", LifePage], ["journal", "Journal", JournalPage], ["notes", "Notes", NotesPage], ["goals", "Goals", GoalsPage], ["habits", "Habits", HabitsPage], ["money", "Money", MoneyPage], ["health", "Health", HealthPage], ["review", "Review", ReviewPage], ["settings", "Settings", SettingsPage]];
+const PAGES = [["today", "Today", TodayPage], ["calendar", "Calendar", CalendarPage], ["life", "Life plan", LifePage], ["journal", "Journal", JournalPage], ["notes", "Notes", NotesPage], ["templates", "Templates", TemplatesPage], ["vision", "Vision board", VisionPage], ["library", "Library", LibraryPage], ["goals", "Goals", GoalsPage], ["habits", "Habits", HabitsPage], ["money", "Money", MoneyPage], ["health", "Health", HealthPage], ["review", "Review", ReviewPage], ["settings", "Settings", SettingsPage]];
 function App() {
   const [s, setS] = useState(loadState);
   const [hash, setHash] = useState(location.hash || "#today");

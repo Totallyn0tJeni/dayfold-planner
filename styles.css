@@ -92,3 +92,22 @@
 details.lp-sec{margin-bottom:10px}
 details.lp-sec summary{font:600 16px Georgia,serif;color:var(--accent);padding:10px 0;cursor:pointer}
 @media (max-width:700px){.lp-tag{display:none}.lp-day{min-height:42px}}
+
+/* Added themes */
+body.theme-lantern { --bg: #2a1620; --panel: #3a2030; --ink: #fff3e6; --muted: #d7a9a0; --accent: #f5a04a; --accent-ink: #2a1620; --soft: #4d2a3c; --line: #5a3447; }
+body.theme-coral { --bg: #fff1ec; --panel: #fffaf8; --ink: #2d2220; --muted: #8a6a64; --accent: #e0654f; --accent-ink: #fff; --soft: #ffe0d6; --line: #f5c9bc; }
+body.theme-morning { --bg: #eef4ea; --panel: #fbfdf9; --ink: #1f2d1d; --muted: #6b7e66; --accent: #5b8f4e; --accent-ink: #fff; --soft: #dfeed9; --line: #c9dcbf; }
+body.theme-moonlight { --bg: #0f1424; --panel: #182038; --ink: #e9ecf8; --muted: #9aa3c4; --accent: #c3b6ff; --accent-ink: #0f1424; --soft: #222c4d; --line: #2d3a60; }
+
+/* Drawing pad */
+.pad { width: 100%; height: auto; aspect-ratio: 800 / 300; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; touch-action: none; cursor: crosshair; }
+
+/* Vision board */
+.vgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; }
+.vcard img, .vblank { width: 100%; height: 150px; object-fit: cover; border-radius: 10px; background: var(--soft); display: block; }
+
+/* Next for you */
+.next { border-left: 4px solid var(--accent); }
+
+/* Month view cells reuse .lp-day; keep them tall enough for a count */
+.lp-day { min-height: 56px; }
