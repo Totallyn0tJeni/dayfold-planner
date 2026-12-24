@@ -171,6 +171,26 @@ function eventsOn(s, d) {
   const life = lifeDayItems(s.life, d).map(x => ({ id: x.id || "", kind: "event", title: x.title, start: null, end: null, done: false, life: true, note: x.note || "" }));
   return [...mine, ...life].sort((a, b) => (a.start || "").localeCompare(b.start || ""));
 }
+function habitTotal(s, id) {
+  return Object.keys(s.habitLog).filter(d => s.habitLog[d] && s.habitLog[d][id]).length;
+}
+
+/* A small tree that grows as you keep a habit. */
+function Tree({ days, size = 34 }) {
+  const level = days >= 21 ? 3 : days >= 7 ? 2 : days >= 3 ? 1 : 0;
+  const label = ["Seed", "Sapling", "Young tree", "Full grown"][level];
+  return <svg width={size} height={size} viewBox="0 0 40 40" role="img" aria-label={label + ", " + days + " days kept"} style={{ flex: "none" }}>
+    {level === 0 && <g><path d="M20 34 L20 24" stroke="#6b8f4e" strokeWidth="2" fill="none" strokeLinecap="round" />
+      <ellipse cx="23" cy="23" rx="4" ry="2.4" fill="#7fb069" /><ellipse cx="17" cy="26" rx="3.4" ry="2" fill="#5b9a52" /></g>}
+    {level === 1 && <g><rect x="18.5" y="24" width="3" height="10" fill="#8a5a3c" /><circle cx="20" cy="20" r="6" fill="#7fb069" /></g>}
+    {level === 2 && <g><rect x="18.5" y="20" width="3" height="14" fill="#8a5a3c" /><circle cx="20" cy="16" r="8" fill="#7fb069" />
+      <circle cx="13" cy="21" r="5" fill="#5b9a52" /><circle cx="27" cy="21" r="5" fill="#5b9a52" /></g>}
+    {level === 3 && <g><rect x="18" y="20" width="4" height="15" fill="#8a5a3c" />
+      <circle cx="20" cy="12" r="9" fill="#5b9a52" /><circle cx="11" cy="19" r="7" fill="#7fb069" /><circle cx="29" cy="19" r="7" fill="#7fb069" />
+      <circle cx="20" cy="23" r="6" fill="#4c8a48" /><circle cx="23" cy="9" r="1.6" fill="#f7b6c9" /><circle cx="15" cy="14" r="1.6" fill="#f7b6c9" /></g>}
+  </svg>;
+}
+
 function NextFor({ s, update }) {
   const now = new Date(), t = today(), hhmm = pad(now.getHours()) + ":" + pad(now.getMinutes());
   const todays = s.events.filter(e => e.date === t && !e.done);
@@ -255,7 +275,7 @@ function TodayPage({ s, update, selected, setSelected }) {
       <div className="card"><h2>Habits <span className="muted">{done} of {s.habits.length} done</span></h2>
         {s.habits.length ? s.habits.map(x => <label className="item" key={x.id}>
           <input type="checkbox" checked={habitDone(s, x.id, selected)} onChange={() => update(n => toggleHabit(n, x.id, selected))} />
-          <span>{x.name}</span></label>)
+          <span style={{ flex: 1 }}>{x.name}</span><Tree days={habitTotal(s, x.id)} size={26} /></label>)
           : <p className="empty">No habits yet. Add some on the Habits page.</p>}
       </div>
     </div>
@@ -265,6 +285,30 @@ function TodayPage({ s, update, selected, setSelected }) {
         <p className="muted">Sleep last night: <SleepInput s={s} update={update} d={selected} /> hours</p></div>
     </div>
   </>;
+}
+
+function DayView({ s, update, d }) {
+  const all = eventsOn(s, d);
+  const drop = hour => ev => {
+    ev.preventDefault();
+    const id = ev.dataTransfer.getData("text/plain");
+    if (!id) return;
+    update(n => { const it = n.events.find(v => v.id === id); if (it) { it.date = d; it.start = hour === null ? null : pad(hour) + ":00"; } });
+  };
+  const wrap = e => (e.id && !e.life) ? { draggable: true, onDragStart: ev => ev.dataTransfer.setData("text/plain", e.id) } : {};
+  const anytime = all.filter(e => !e.start);
+  const hours = Array.from({ length: 17 }, (_, i) => i + 6);
+  return <div className="card">
+    <p className="muted" style={{ marginTop: 0 }}>Drag a task or event onto an hour to book it. Drop it on Anytime to clear the time.</p>
+    <div className="slot" onDragOver={ev => ev.preventDefault()} onDrop={drop(null)}>
+      <span className="muted hour">Anytime</span>
+      <div style={{ flex: 1 }}>{anytime.map(e => <div key={(e.id || "") + e.title} {...wrap(e)}><ItemRow e={e} update={update} /></div>)}</div>
+    </div>
+    {hours.map(h => <div key={h} className="slot" onDragOver={ev => ev.preventDefault()} onDrop={drop(h)}>
+      <span className="muted hour">{pad(h)}:00</span>
+      <div style={{ flex: 1 }}>{all.filter(e => e.start && Number(e.start.slice(0, 2)) === h).map(e => <div key={(e.id || "") + e.title} {...wrap(e)}><ItemRow e={e} update={update} /></div>)}</div>
+    </div>)}
+  </div>;
 }
 
 function CalendarPage({ s, update, selected, setSelected }) {
@@ -303,7 +347,7 @@ function CalendarPage({ s, update, selected, setSelected }) {
           <span className="muted" style={{ fontSize: 11 }}>{eventsOn(s, x).length ? eventsOn(s, x).length + " planned" : ""}</span>
         </button>)}
       </div>
-    </div> : <div className={view === "day" ? "" : "week"}>{(view === "day" ? [selected] : days).map((x, i) => <div key={x} className="card daycol">
+    </div> : view === "day" ? <DayView s={s} update={update} d={selected} /> : <div className="week">{days.map((x, i) => <div key={x} className="card daycol" onDragOver={ev => ev.preventDefault()} onDrop={ev => { ev.preventDefault(); const id = ev.dataTransfer.getData("text/plain"); if (id) update(n => { const it = n.events.find(v => v.id === id); if (it) it.date = x; }); }}>
       <h3 className={x === t ? "accent" : ""}>{DAYS[i]} {parseYmd(x).getDate()}</h3>
       {eventsOn(s, x).map(e => <ItemRow key={(e.id || "") + e.title} e={e} update={update} />)}
       {eventsOn(s, x).length === 0 && <p className="empty">Free</p>}
@@ -343,6 +387,105 @@ function JournalPage({ s, update, selected }) {
   </>;
 }
 
+function readAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result);
+    r.onerror = reject;
+    r.readAsDataURL(file);
+  });
+}
+
+/* Import a PDF as a note: its words are copied in, and the pages can be written on. */
+async function importPdf(e, update) {
+  const f = e.target.files[0];
+  e.target.value = "";
+  if (!f) return;
+  try {
+    const buf = await f.arrayBuffer();
+    const pdf = await window.pdfjsLib.getDocument({ data: buf.slice(0) }).promise;
+    let text = "";
+    for (let i = 1; i <= pdf.numPages; i++) {
+      const page = await pdf.getPage(i);
+      const content = await page.getTextContent();
+      text += "Page " + i + "\n" + content.items.map(x => x.str).join(" ") + "\n\n";
+    }
+    const keep = f.size <= 1500000; // larger PDFs keep their words only, so the saved data stays within the browser's limit
+    const pdfUrl = keep ? await readAsDataUrl(f) : "";
+    const id = uid();
+    update(n => { n.notes.push({ id, title: f.name.replace(/\.pdf$/i, ""), body: text, pdf: pdfUrl, marks: {}, updated: Date.now() }); n.openNote = id; });
+    if (!keep) alert("This PDF is big, so only its words were saved, not the pages.");
+  } catch (err) {
+    alert("That PDF could not be opened.");
+  }
+}
+
+/* One PDF page with a pen layer on top. */
+function PdfPage({ doc, index, marks, onMark }) {
+  const bg = React.useRef(null), ov = React.useRef(null);
+  const drawing = React.useRef(false), last = React.useRef(null);
+  const [pen, setPen] = useState(PENS[0]);
+  useEffect(() => {
+    let live = true;
+    doc.getPage(index).then(pg => {
+      if (!live) return;
+      const vp = pg.getViewport({ scale: 1.4 });
+      const c = bg.current, o = ov.current;
+      c.width = vp.width; c.height = vp.height; o.width = vp.width; o.height = vp.height;
+      return pg.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise.then(() => {
+        if (!live || !marks) return;
+        const img = new Image();
+        img.onload = () => o.getContext("2d").drawImage(img, 0, 0, o.width, o.height);
+        img.src = marks;
+      });
+    });
+    return () => { live = false; };
+  }, [doc, index]);
+  const pos = e => { const r = ov.current.getBoundingClientRect(); return [(e.clientX - r.left) * ov.current.width / r.width, (e.clientY - r.top) * ov.current.height / r.height]; };
+  const down = e => { drawing.current = true; last.current = pos(e); ov.current.setPointerCapture(e.pointerId); };
+  const move = e => {
+    if (!drawing.current) return;
+    const ctx = ov.current.getContext("2d"), p = pos(e);
+    ctx.strokeStyle = pen; ctx.lineWidth = 3; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(last.current[0], last.current[1]); ctx.lineTo(p[0], p[1]); ctx.stroke();
+    last.current = p;
+  };
+  const up = () => { if (!drawing.current) return; drawing.current = false; onMark(index, ov.current.toDataURL()); };
+  return <div className="pdfwrap">
+    <canvas ref={bg} className="bgc" />
+    <canvas ref={ov} className="ovc" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={up} />
+    <div className="pill-row" style={{ position: "absolute", top: 8, right: 8 }}>
+      {PENS.map(c => <button key={c} aria-label={"Pen colour " + c} onClick={() => setPen(c)} style={{ background: c, width: 22, height: 22, borderRadius: 11, border: pen === c ? "3px solid #fff" : "1px solid #888" }} />)}
+      <button onClick={() => { const o = ov.current; o.getContext("2d").clearRect(0, 0, o.width, o.height); onMark(index, ""); }}>Clear</button>
+    </div>
+  </div>;
+}
+
+function PdfView({ note, update }) {
+  const [doc, setDoc] = useState(null);
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      try {
+        const buf = await (await fetch(note.pdf)).arrayBuffer();
+        const d = await window.pdfjsLib.getDocument({ data: buf }).promise;
+        if (live) setDoc(d);
+      } catch (e) { if (live) setErr("This PDF could not be shown."); }
+    })();
+    return () => { live = false; };
+  }, [note.id]);
+  if (err) return <p className="muted">{err}</p>;
+  if (!doc) return <p className="muted">Opening PDF…</p>;
+  const onMark = (page, url) => update(n => {
+    const x = n.notes.find(v => v.id === note.id);
+    if (!x) return;
+    x.marks = x.marks || {};
+    if (url) x.marks[page] = url; else delete x.marks[page];
+  });
+  return <div>{Array.from({ length: doc.numPages }, (_, i) => <PdfPage key={i + 1} doc={doc} index={i + 1} marks={note.marks && note.marks[i + 1]} onMark={onMark} />)}</div>;
+}
+
 function NotesPage({ s, update }) {
   const notes = [...s.notes].sort((a, b) => b.updated - a.updated);
   const open = s.notes.find(n => n.id === s.openNote) || notes[0];
@@ -353,6 +496,9 @@ function NotesPage({ s, update }) {
     <div className="notes-layout">
       <div className="card">
         <button className="primary" style={{ width: "100%", marginBottom: 10 }} onClick={() => update(n => { const note = { id: uid(), title: "", body: "", updated: Date.now() }; n.notes.push(note); n.openNote = note.id; })}>New note</button>
+        <label className="fileBtn" style={{ display: "block", textAlign: "center", marginBottom: 10 }}>
+          <input type="file" accept="application/pdf" hidden onChange={e => importPdf(e, update)} />Import a PDF
+        </label>
         {notes.map(n => <div className="item" key={n.id}>
           <button style={{ flex: 1, textAlign: "left", background: open && open.id === n.id ? "var(--soft)" : undefined }} onClick={() => update(x => { x.openNote = n.id; })}>
             {n.title || "Untitled"}<div className="muted">{new Date(n.updated).toLocaleDateString()}</div></button></div>)}
@@ -360,7 +506,9 @@ function NotesPage({ s, update }) {
       </div>
       <div className="card">{open ? <>
         <input value={open.title} placeholder="Title" style={{ font: "22px var(--serif)", marginBottom: 10 }} onChange={e => edit("title", e.target.value)} />
-        <textarea style={{ minHeight: 380 }} value={open.body} onChange={e => edit("body", e.target.value)} />
+        {open.pdf && <PdfView note={open} update={update} />}
+        {open.pdf && <p className="muted">The words from this PDF are below, so you can search and copy them.</p>}
+        <textarea style={{ minHeight: 260 }} value={open.body} onChange={e => edit("body", e.target.value)} />
         <div style={{ marginTop: 10 }}><button className="danger" onClick={() => update(n => { n.notes = n.notes.filter(v => v.id !== open.id); n.openNote = null; })}>Delete note</button></div>
       </> : <p className="empty">Pick a note or create one.</p>}</div>
     </div>
@@ -440,7 +588,7 @@ function HabitsPage({ s, update }) {
       {s.habits.length ? <div className="heat">
         <div />{days.map(x => <div key={x} className="muted" style={{ textAlign: "center", fontSize: 11 }}>{parseYmd(x).getDate()}</div>)}
         {s.habits.map(h => <React.Fragment key={h.id}>
-          <div className="name"><span>{h.name}</span><span className="muted">{streak(s, h.id)}d</span>
+          <div className="name"><Tree days={habitTotal(s, h.id)} size={28} /><span>{h.name}</span><span className="muted">{streak(s, h.id)}d</span>
             <button className="danger" style={{ padding: "2px 7px" }} aria-label="Delete habit" onClick={() => update(n => { n.habits = n.habits.filter(v => v.id !== h.id); })}>×</button></div>
           {days.map(x => <button key={x} className={"cell" + (habitDone(s, h.id, x) ? " on" : "")} aria-label={x} onClick={() => update(n => toggleHabit(n, h.id, x))} />)}
         </React.Fragment>)}
@@ -881,6 +1029,12 @@ function App() {
       <Page s={s} update={update} selected={selected} setSelected={setSelected} setS={setS} />
     </main>
   </div>;
+}
+
+/* PDF support: the library's worker is bundled in the page, so no internet is needed. */
+if (window.pdfjsLib) {
+  const workerText = document.getElementById("pdfworker").textContent;
+  window.pdfjsLib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob([workerText], { type: "text/javascript" }));
 }
 
 ReactDOM.createRoot(document.getElementById("root")).render(<App />);

@@ -8,6 +8,9 @@ react = open(base + 'node_modules/react/umd/react.production.min.js').read()
 rdom = open(base + 'node_modules/react-dom/umd/react-dom.production.min.js').read()
 data = open(base + 'data.js').read()
 app = open(base + 'app.compiled.js').read()
+pdfjs = open(base + 'node_modules/pdfjs-dist/build/pdf.min.js').read()
+pdfworker = open(base + 'node_modules/pdfjs-dist/build/pdf.worker.min.js').read()
+assert '</script' not in pdfworker.lower() and '</script' not in pdfjs.lower(), 'library text would close a script tag'
 
 def page(extra_head='', sw=''):
     return f'''<!DOCTYPE html>
@@ -24,6 +27,8 @@ def page(extra_head='', sw=''):
 <div id="root"></div>
 <script>{react}</script>
 <script>{rdom}</script>
+<script>{pdfjs}</script>
+<script type="text/plain" id="pdfworker">{pdfworker}</script>
 <script>
 {data}
 </script>
