@@ -181,3 +181,4 @@ main { min-height: 0 !important; }
 aside .side-foot { display: none !important; }
 aside nav { scrollbar-width: none; }
 aside nav::-webkit-scrollbar { display: none; }
+aside nav { flex-wrap: wrap !important; overflow: visible !important; }
