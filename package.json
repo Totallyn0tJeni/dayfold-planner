@@ -1,0 +1,19 @@
+{
+  "name": "dayfold-react",
+  "version": "1.0.0",
+  "description": "",
+  "main": "data.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@babel/cli": "^7.29.20",
+    "@babel/core": "^7.29.21",
+    "@babel/preset-react": "^7.29.17",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  }
+}

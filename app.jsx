@@ -1,0 +1,706 @@
+/* Dayfold planner, written in React. All data is saved in this browser. */
+const { useState, useEffect } = React;
+
+const KEY = "dayfold.planner.v1";
+const THEMES = [["blossom", "Cherry blossom"], ["sea", "Open sea"], ["desert", "Desert light"], ["night", "Night lake"]];
+const MOODS = ["", "Rough", "Low", "Okay", "Good", "Great"];
+const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const WK = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+const LOCK_MONTHS = 2; // removed items wait two months before they can be put back
+
+/* ---------- Dates and small helpers ---------- */
+const pad = n => String(n).padStart(2, "0");
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const parseYmd = s => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
+const today = () => ymd(new Date());
+const addDays = (s, n) => { const d = parseYmd(s); d.setDate(d.getDate() + n); return ymd(d); };
+const mondayOf = s => { const d = parseYmd(s); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return ymd(d); };
+const weekDays = s => { const m = mondayOf(s); return Array.from({ length: 7 }, (_, i) => addDays(m, i)); };
+const fmtLong = s => parseYmd(s).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
+const fmtShort = s => parseYmd(s).toLocaleDateString(undefined, { weekday: "short", day: "numeric" });
+const fmtMoney = n => "$" + Number(n || 0).toFixed(2);
+const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+const lockDate = at => { const d = parseYmd(at); d.setMonth(d.getMonth() + LOCK_MONTHS); return ymd(d); };
+const timeText = e => e.start ? e.start + (e.end ? "–" + e.end : "") : "Anytime";
+
+/* ---------- Saved data ---------- */
+function defaults() {
+  return { theme: "blossom", events: [], habits: [], habitLog: {}, water: {}, sleep: {}, mood: {},
+    journal: {}, notes: [], openNote: null, goals: [], money: [], fund: { goal: 1000, saved: 0 }, reviews: {}, life: null };
+}
+function lifeDefaults() {
+  return { over: JSON.parse(JSON.stringify(LIFE_OVER)), events: [], goals: [], extra: [], view: null, day: null };
+}
+function loadState() {
+  let s;
+  try { s = { ...defaults(), ...JSON.parse(localStorage.getItem(KEY) || "{}") }; } catch (e) { s = defaults(); }
+  if (!s.life) s.life = lifeDefaults();
+  return s;
+}
+
+/* ---------- Habits, streaks, journal ---------- */
+const habitDone = (s, id, d) => !!(s.habitLog[d] && s.habitLog[d][id]);
+function toggleHabit(n, id, d) { n.habitLog[d] = n.habitLog[d] || {}; n.habitLog[d][id] = !n.habitLog[d][id]; }
+function streak(s, id) {
+  let d = today();
+  if (!habitDone(s, id, d)) d = addDays(d, -1);
+  let c = 0;
+  while (habitDone(s, id, d)) { c++; d = addDays(d, -1); }
+  return c;
+}
+function journalFor(n, d) {
+  n.journal[d] = n.journal[d] || { grateful: ["", "", ""], text: "", goals: "" };
+  return n.journal[d];
+}
+
+/* ---------- Quick entry: "Dentist Friday 3pm", "Coffee $4.50", "tomorrow call mom" ---------- */
+function parseCapture(text, base) {
+  const money = text.match(/\$\s?(\d+(?:\.\d{1,2})?)/);
+  if (money) {
+    const amount = parseFloat(money[1]);
+    const note = text.replace(money[0], "").replace(/\s+/g, " ").trim();
+    return { target: "money", item: { id: uid(), type: "spend", amount, category: note.split(" ")[0] || "Other", note, date: base },
+      msg: `Filed a spend of ${fmtMoney(amount)}${note ? " for " + note : ""}` };
+  }
+  let title = text, date = base, start = null, kind = "task";
+  const time = text.match(/\b(\d{1,2})(?::(\d{2}))?\s?(am|pm)\b/i);
+  if (time) {
+    let h = Number(time[1]) % 12;
+    if (time[3].toLowerCase() === "pm") h += 12;
+    start = pad(h) + ":" + pad(Number(time[2] || 0));
+    title = title.replace(time[0], "");
+    kind = "event";
+  }
+  const wd = text.match(/\b(mon|tue|wed|thu|fri|sat|sun)[a-z]*\b/i);
+  if (wd) {
+    date = addDays(mondayOf(base), WK.indexOf(wd[1].toLowerCase()));
+    title = title.replace(wd[0], "");
+  } else if (/\btomorrow\b/i.test(text)) {
+    date = addDays(base, 1);
+    title = title.replace(/\btomorrow\b/i, "");
+  }
+  title = title.replace(/\s+/g, " ").trim() || text.trim();
+  return { target: "events", item: { id: uid(), date, start, end: null, title, kind, done: false },
+    msg: `${kind === "event" ? "Event" : "Task"} added for ${fmtLong(date)}${start ? " at " + start : ""}` };
+}
+
+/* ---------- Life plan logic (your existing planner) ---------- */
+const lifeRemoved = (L, id, base) => {
+  const v = L.over[id];
+  if (v && v.removed !== undefined) return !!v.removed;
+  return !!(base && base.removed);
+};
+const lifeRemovedAt = (L, id, base) => (L.over[id] && L.over[id].removedAt) || (base && base.updated) || today();
+function lifeOpps(L) {
+  const short = t => t.split(" ").slice(0, 2).join(" ");
+  const base = [
+    ...LIFE.apps.map(([id, title, note, status, from, to, sh]) => ({ id, title, note, status, from, to, short: sh, pri: LIFE_PRI[id] })),
+    ...LIFE.wishes.map(([id, title, url, note, from, to]) => ({ id, title, url, note, status: 4, from, to, short: title, pri: LIFE_PRI[id] })),
+    ...LIFE.found.map(f => ({ ...f, status: f.status ?? 4, pri: f.pri ?? LIFE_PRI[f.id] ?? 2, short: short(f.title) })),
+    ...L.extra.map(f => ({ ...f, status: f.status ?? 4, pri: f.pri ?? 2, short: short(f.title) }))
+  ];
+  return base.map(o => {
+    const v = L.over[o.id] || {};
+    return { ...o, ...v,
+      removed: v.removed !== undefined ? !!v.removed : !!o.removed,
+      removedAt: v.removedAt || o.updated || null,
+      status: v.status !== undefined ? v.status : o.status,
+      pri: v.pri ?? o.pri ?? 2 };
+  });
+}
+const lifeGroup = o => (o.status >= 1 && o.status <= 3) ? 0 : o.status === 0 ? 1 : (o.pri ?? 2);
+const lifeWhen = o => o.due || o.from || "9999";
+function lifeFindBase(L, id) {
+  return [...lifeOpps(L), ...LIFE.planned, ...LIFE.events, ...L.events, ...LIFE.goals, ...L.goals].find(x => x.id === id);
+}
+function lifeRange(from, to) {
+  const f = parseYmd(from).toLocaleDateString(undefined, { month: "long", day: "numeric" });
+  if (!to || to === from) return parseYmd(from).toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" });
+  const t = to.slice(0, 7) === from.slice(0, 7) ? parseYmd(to).getDate() : parseYmd(to).toLocaleDateString(undefined, { month: "long", day: "numeric" });
+  return f + " to " + t + ", " + to.slice(0, 4);
+}
+function lifeDayItems(L, k) {
+  const out = [];
+  LIFE.exams.forEach(e => { if (e.date === k) out.push({ title: e.title, note: e.note, exam: true, short: "Exam" }); });
+  LIFE.planned.forEach(e => { if (e.date === k && !lifeRemoved(L, e.id, e)) out.push({ id: e.id, title: e.title, note: e.note, removable: true, short: e.title }); });
+  [...LIFE.events, ...L.events].forEach(e => { if (e.date === k && !lifeRemoved(L, e.id, e)) out.push({ id: e.id, title: e.title, note: "", removable: true, short: e.title }); });
+  lifeOpps(L).forEach(o => {
+    if (!o.removed && o.status !== 3 && o.from && o.from <= k && k <= (o.to || o.from)) {
+      out.push({ title: o.title, note: o.status === 2 ? "You are going" : "Not confirmed yet", maybe: o.status !== 2, short: o.short });
+    }
+  });
+  return out;
+}
+function lifeCountdown(L) {
+  const t = today(), c = [];
+  LIFE.exams.forEach(e => c.push({ date: e.date, title: e.title, note: e.note }));
+  LIFE.planned.forEach(e => { if (!lifeRemoved(L, e.id, e)) c.push({ date: e.date, title: e.title, note: e.note }); });
+  [...LIFE.events, ...L.events].forEach(e => { if (!lifeRemoved(L, e.id, e)) c.push({ date: e.date, title: e.title, note: "" }); });
+  lifeOpps(L).forEach(o => { if (!o.removed && o.status === 2 && o.from) c.push({ date: o.from, title: o.title, note: "You are going" }); });
+  return c.filter(x => x.date >= t).sort((a, b) => a.date.localeCompare(b.date))[0];
+}
+
+/* ---------- Shared pieces ---------- */
+function eventsOn(s, d) {
+  const mine = s.events.filter(e => e.date === d);
+  const life = lifeDayItems(s.life, d).map(x => ({ id: x.id || "", kind: "event", title: x.title, start: null, end: null, done: false, life: true, note: x.note || "" }));
+  return [...mine, ...life].sort((a, b) => (a.start || "").localeCompare(b.start || ""));
+}
+function Strip({ selected, setSelected }) {
+  const t = today();
+  return <div className="strip">{weekDays(selected).map((x, i) =>
+    <button key={x} className={(x === selected ? "on " : "") + (x === t ? "today" : "")} onClick={() => setSelected(x)}>{DAYS[i]}<br /><b>{parseYmd(x).getDate()}</b></button>)}</div>;
+}
+function ItemRow({ e, update }) {
+  return <div className="item">
+    {e.kind === "task" && !e.life && <input type="checkbox" checked={e.done} onChange={() => update(n => { const x = n.events.find(v => v.id === e.id); if (x) x.done = !x.done; })} />}
+    <div style={{ flex: 1 }} className={e.done ? "done" : ""}><b>{e.title}</b>
+      <div className="muted">{e.life ? "From Life plan" + (e.note ? " · " + e.note : "") : (e.kind === "task" ? "Task" : "Event") + " · " + timeText(e)}</div></div>
+    {!e.life && <button className="danger" aria-label="Delete" onClick={() => update(n => { n.events = n.events.filter(v => v.id !== e.id); })}>×</button>}
+  </div>;
+}
+function Glasses({ s, update, d }) {
+  const g = s.water[d] || 0;
+  return <div className="glasses">{Array.from({ length: 8 }, (_, i) =>
+    <button key={i} className={"glass" + (i < g ? " full" : "")} aria-label={"Glass " + (i + 1)}
+      onClick={() => update(n => { const cur = n.water[d] || 0, v = i + 1; n.water[d] = cur === v ? v - 1 : v; })} />)}</div>;
+}
+function SleepInput({ s, update, d }) {
+  return <input type="number" min="0" max="24" step="0.25" style={{ width: 110, display: "inline-block" }} value={s.sleep[d] ?? ""}
+    onChange={e => update(n => { n.sleep[d] = e.target.value === "" ? undefined : parseFloat(e.target.value); })} />;
+}
+function Moods({ s, update, d }) {
+  return <div className="pill-row">{MOODS.slice(1).map((l, i) =>
+    <button key={l} className={s.mood[d] === i + 1 ? "primary" : ""} onClick={() => update(n => { n.mood[d] = n.mood[d] === i + 1 ? undefined : i + 1; })}>{l}</button>)}</div>;
+}
+
+/* ---------- Pages ---------- */
+function TodayPage({ s, update, selected, setSelected }) {
+  const [text, setText] = useState("");
+  const [flash, setFlash] = useState("");
+  const isToday = selected === today();
+  const h = new Date().getHours();
+  const hello = h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+  const done = s.habits.filter(x => habitDone(s, x.id, selected)).length;
+  const spent = s.money.filter(m => m.date === selected && m.type === "spend").reduce((a, m) => a + m.amount, 0);
+  const agenda = eventsOn(s, selected);
+  const add = e => {
+    e.preventDefault();
+    if (!text.trim()) return;
+    const r = parseCapture(text.trim(), selected);
+    update(n => { if (r.target === "money") n.money.push(r.item); else n.events.push(r.item); });
+    setFlash(r.msg);
+    setText("");
+  };
+  return <>
+    <h1>{isToday ? hello : fmtLong(selected)}</h1>
+    <p className="sub">{isToday ? fmtLong(selected) : <>Planning ahead · <button onClick={() => setSelected(today())}>Back to today</button></>}</p>
+    <Strip selected={selected} setSelected={setSelected} />
+    {flash && <div className="flash">{flash}</div>}
+    <div className="card">
+      <form className="formline" onSubmit={add}>
+        <input value={text} onChange={e => setText(e.target.value)} placeholder="Type a task, an event or a spend, e.g. Dentist Friday 3pm or Coffee $4.50" autoComplete="off" />
+        <button className="primary">Add</button>
+      </form>
+      <p className="muted" style={{ margin: "8px 0 0" }}>A time like 3pm makes an event. A dollar amount files a spend. A weekday or "tomorrow" picks the day.</p>
+    </div>
+    <div className="grid2">
+      <div className="card"><h2>Agenda</h2>
+        {agenda.length ? agenda.map(e => <ItemRow key={(e.id || "") + e.title} e={e} update={update} />) : <p className="empty">Nothing on this day yet.</p>}
+      </div>
+      <div className="card"><h2>Habits <span className="muted">{done} of {s.habits.length} done</span></h2>
+        {s.habits.length ? s.habits.map(x => <label className="item" key={x.id}>
+          <input type="checkbox" checked={habitDone(s, x.id, selected)} onChange={() => update(n => toggleHabit(n, x.id, selected))} />
+          <span>{x.name}</span></label>)
+          : <p className="empty">No habits yet. Add some on the Habits page.</p>}
+      </div>
+    </div>
+    <div className="grid2">
+      <div className="card"><h2>Water</h2><p className="muted">{s.water[selected] || 0} of 8 glasses</p><Glasses s={s} update={update} d={selected} /></div>
+      <div className="card"><h2>Day summary</h2><p>{fmtMoney(spent)} spent</p>
+        <p className="muted">Sleep last night: <SleepInput s={s} update={update} d={selected} /> hours</p></div>
+    </div>
+  </>;
+}
+
+function CalendarPage({ s, update, selected, setSelected }) {
+  const days = weekDays(selected), t = today();
+  const [title, setTitle] = useState("");
+  const [date, setDate] = useState("");
+  const [start, setStart] = useState("");
+  const [end, setEnd] = useState("");
+  const [kind, setKind] = useState("event");
+  const add = e => {
+    e.preventDefault();
+    if (!title.trim()) return;
+    update(n => { n.events.push({ id: uid(), date: date || selected, start: start || null, end: end || null, title: title.trim(), kind, done: false }); });
+    setTitle("");
+  };
+  return <>
+    <h1>Calendar</h1>
+    <p className="sub">Week of {fmtShort(days[0])} to {fmtShort(days[6])}</p>
+    <div className="row" style={{ marginBottom: 14 }}>
+      <button onClick={() => setSelected(addDays(selected, -7))}>‹ Previous week</button>
+      <button onClick={() => setSelected(addDays(selected, 7))}>Next week ›</button>
+      <button onClick={() => setSelected(today())}>This week</button>
+    </div>
+    <div className="week">{days.map((x, i) => <div key={x} className="card daycol">
+      <h3 className={x === t ? "accent" : ""}>{DAYS[i]} {parseYmd(x).getDate()}</h3>
+      {eventsOn(s, x).map(e => <ItemRow key={(e.id || "") + e.title} e={e} update={update} />)}
+      {eventsOn(s, x).length === 0 && <p className="empty">Free</p>}
+      <button style={{ marginTop: 8 }} onClick={() => setSelected(x)}>Open day</button>
+    </div>)}</div>
+    <div className="card">
+      <h2>Add to calendar</h2>
+      <form className="formev" onSubmit={add}>
+        <input value={title} onChange={e => setTitle(e.target.value)} placeholder="Title" />
+        <input type="date" value={date} onChange={e => setDate(e.target.value)} title="Date (defaults to the selected day)" />
+        <input type="time" value={start} onChange={e => setStart(e.target.value)} title="Start" />
+        <input type="time" value={end} onChange={e => setEnd(e.target.value)} title="End" />
+        <select value={kind} onChange={e => setKind(e.target.value)}><option value="event">Event</option><option value="task">Task</option></select>
+        <button className="primary">Add</button>
+      </form>
+    </div>
+  </>;
+}
+
+function JournalPage({ s, update, selected }) {
+  const j = s.journal[selected] || { grateful: ["", "", ""], text: "", goals: "" };
+  return <>
+    <h1>Journal</h1>
+    <p className="sub">{fmtLong(selected)} · saves as you type</p>
+    <div className="card"><h3>How was the day?</h3><Moods s={s} update={update} d={selected} /></div>
+    <div className="card"><h3>Three things you are grateful for</h3>
+      {[0, 1, 2].map(i => <input key={i} style={{ marginBottom: 8 }} value={j.grateful[i] || ""} placeholder="Grateful for…"
+        onChange={e => update(n => { journalFor(n, selected).grateful[i] = e.target.value; })} />)}
+    </div>
+    <div className="card"><h3>Goals this day was about</h3>
+      <textarea value={j.goals} placeholder="What were you working toward?" onChange={e => update(n => { journalFor(n, selected).goals = e.target.value; })} /></div>
+    <div className="card"><h3>Write</h3>
+      <textarea style={{ minHeight: 220 }} value={j.text} placeholder="Write anything you like." onChange={e => update(n => { journalFor(n, selected).text = e.target.value; })} /></div>
+  </>;
+}
+
+function NotesPage({ s, update }) {
+  const notes = [...s.notes].sort((a, b) => b.updated - a.updated);
+  const open = s.notes.find(n => n.id === s.openNote) || notes[0];
+  const edit = (field, value) => update(n => { const x = n.notes.find(v => v.id === open.id); if (x) { x[field] = value; x.updated = Date.now(); } });
+  return <>
+    <h1>Notes</h1>
+    <p className="sub">Free-form pages that save as you type.</p>
+    <div className="notes-layout">
+      <div className="card">
+        <button className="primary" style={{ width: "100%", marginBottom: 10 }} onClick={() => update(n => { const note = { id: uid(), title: "", body: "", updated: Date.now() }; n.notes.push(note); n.openNote = note.id; })}>New note</button>
+        {notes.map(n => <div className="item" key={n.id}>
+          <button style={{ flex: 1, textAlign: "left", background: open && open.id === n.id ? "var(--soft)" : undefined }} onClick={() => update(x => { x.openNote = n.id; })}>
+            {n.title || "Untitled"}<div className="muted">{new Date(n.updated).toLocaleDateString()}</div></button></div>)}
+        {!notes.length && <p className="empty">No notes yet.</p>}
+      </div>
+      <div className="card">{open ? <>
+        <input value={open.title} placeholder="Title" style={{ font: "22px var(--serif)", marginBottom: 10 }} onChange={e => edit("title", e.target.value)} />
+        <textarea style={{ minHeight: 380 }} value={open.body} onChange={e => edit("body", e.target.value)} />
+        <div style={{ marginTop: 10 }}><button className="danger" onClick={() => update(n => { n.notes = n.notes.filter(v => v.id !== open.id); n.openNote = null; })}>Delete note</button></div>
+      </> : <p className="empty">Pick a note or create one.</p>}</div>
+    </div>
+  </>;
+}
+
+function GoalsPage({ s, update }) {
+  const [title, setTitle] = useState("");
+  const [target, setTarget] = useState("");
+  const [step, setStep] = useState({});
+  const add = e => {
+    e.preventDefault();
+    if (!title.trim()) return;
+    const t = Number(target) || null;
+    update(n => { n.goals.push({ id: uid(), title: title.trim(), target: t, current: 0, milestones: [] }); });
+    setTitle(""); setTarget("");
+  };
+  return <>
+    <h1>Goals</h1>
+    <p className="sub">Tick off steps, or count up a number goal.</p>
+    <div className="card">
+      <form className="formgoal" onSubmit={add}>
+        <input value={title} onChange={e => setTitle(e.target.value)} placeholder="A goal for this year, e.g. Run a 10K" />
+        <input type="number" min="1" value={target} onChange={e => setTarget(e.target.value)} placeholder="Number target (optional)" />
+        <button className="primary">Add goal</button>
+      </form>
+    </div>
+    {s.goals.map(g => {
+      if (g.target) {
+        const pct = Math.min(100, Math.round((g.current || 0) / g.target * 100));
+        return <div className="card" key={g.id}>
+          <div className="row" style={{ justifyContent: "space-between" }}><h2>{g.title}</h2>
+            <button className="danger" onClick={() => update(n => { n.goals = n.goals.filter(v => v.id !== g.id); })}>Delete goal</button></div>
+          <p className="muted">{g.current || 0} of {g.target}</p>
+          <div className="bar"><i style={{ width: pct + "%" }} /></div>
+          <button className="primary" onClick={() => update(n => { const x = n.goals.find(v => v.id === g.id); x.current = Math.min(x.target, (x.current || 0) + 1); })}>+1</button>
+        </div>;
+      }
+      const ms = g.milestones || [];
+      const done = ms.filter(m => m.done).length;
+      const pct = ms.length ? Math.round(done / ms.length * 100) : 0;
+      return <div className="card" key={g.id}>
+        <div className="row" style={{ justifyContent: "space-between" }}><h2>{g.title}</h2>
+          <button className="danger" onClick={() => update(n => { n.goals = n.goals.filter(v => v.id !== g.id); })}>Delete goal</button></div>
+        <p className="muted">{done} of {ms.length} steps · {pct}%</p>
+        <div className="bar"><i style={{ width: pct + "%" }} /></div>
+        {ms.map(m => <label className="item" key={m.id}>
+          <input type="checkbox" checked={m.done} onChange={() => update(n => { const x = n.goals.find(v => v.id === g.id).milestones.find(v => v.id === m.id); x.done = !x.done; })} />
+          <span className={m.done ? "done" : ""} style={{ flex: 1 }}>{m.text}</span>
+          <button className="danger" aria-label="Delete step" onClick={() => update(n => { const x = n.goals.find(v => v.id === g.id); x.milestones = x.milestones.filter(v => v.id !== m.id); })}>×</button>
+        </label>)}
+        <form className="formline" style={{ marginTop: 10 }} onSubmit={e => { e.preventDefault(); const text = (step[g.id] || "").trim(); if (!text) return;
+          update(n => { const x = n.goals.find(v => v.id === g.id); x.milestones = x.milestones || []; x.milestones.push({ id: uid(), text, done: false }); });
+          setStep({ ...step, [g.id]: "" }); }}>
+          <input value={step[g.id] || ""} onChange={e => setStep({ ...step, [g.id]: e.target.value })} placeholder="Add a step" />
+          <button>Add step</button>
+        </form>
+      </div>;
+    })}
+    {!s.goals.length && <p className="empty">No goals yet.</p>}
+  </>;
+}
+
+function HabitsPage({ s, update }) {
+  const [name, setName] = useState("");
+  const days = Array.from({ length: 14 }, (_, i) => addDays(today(), i - 13));
+  return <>
+    <h1>Habits</h1>
+    <p className="sub">Tap a day to mark it. The number is your current streak.</p>
+    <div className="card">
+      <form className="formline" onSubmit={e => { e.preventDefault(); if (!name.trim()) return; update(n => { n.habits.push({ id: uid(), name: name.trim() }); }); setName(""); }}>
+        <input value={name} onChange={e => setName(e.target.value)} placeholder="New habit, e.g. Move 30 minutes" />
+        <button className="primary">Add habit</button>
+      </form>
+    </div>
+    <div className="card" style={{ overflowX: "auto" }}>
+      {s.habits.length ? <div className="heat">
+        <div />{days.map(x => <div key={x} className="muted" style={{ textAlign: "center", fontSize: 11 }}>{parseYmd(x).getDate()}</div>)}
+        {s.habits.map(h => <React.Fragment key={h.id}>
+          <div className="name"><span>{h.name}</span><span className="muted">{streak(s, h.id)}d</span>
+            <button className="danger" style={{ padding: "2px 7px" }} aria-label="Delete habit" onClick={() => update(n => { n.habits = n.habits.filter(v => v.id !== h.id); })}>×</button></div>
+          {days.map(x => <button key={x} className={"cell" + (habitDone(s, h.id, x) ? " on" : "")} aria-label={x} onClick={() => update(n => toggleHabit(n, h.id, x))} />)}
+        </React.Fragment>)}
+      </div> : <p className="empty">Add a habit to start tracking.</p>}
+    </div>
+  </>;
+}
+
+function MoneyPage({ s, update, selected }) {
+  const [form, setForm] = useState({ type: "spend", amount: "", category: "", note: "", date: "" });
+  const month = selected.slice(0, 7);
+  const entries = s.money.filter(m => m.date.startsWith(month)).sort((a, b) => b.date.localeCompare(a.date));
+  const spent = entries.filter(m => m.type === "spend").reduce((a, m) => a + m.amount, 0);
+  const income = entries.filter(m => m.type === "income").reduce((a, m) => a + m.amount, 0);
+  const f = s.fund, pct = Math.min(100, Math.round((f.saved || 0) / Math.max(1, f.goal) * 100));
+  const submit = e => {
+    e.preventDefault();
+    const amount = parseFloat(form.amount);
+    if (!(amount > 0)) return;
+    update(n => { n.money.push({ id: uid(), type: form.type, amount, category: form.category || "Other", note: form.note, date: form.date || selected }); });
+    setForm({ ...form, amount: "", category: "", note: "" });
+  };
+  return <>
+    <h1>Money</h1>
+    <p className="sub">{parseYmd(selected).toLocaleDateString(undefined, { month: "long", year: "numeric" })}</p>
+    <div className="grid3">
+      <div className="card"><div className="stat-label">Spent this month</div><div className="big">{fmtMoney(spent)}</div></div>
+      <div className="card"><div className="stat-label">Income this month</div><div className="big">{fmtMoney(income)}</div></div>
+      <div className="card"><div className="stat-label">Emergency fund</div>
+        <div className="big">{fmtMoney(f.saved)} of {fmtMoney(f.goal)}</div>
+        <div className="bar"><i style={{ width: pct + "%" }} /></div>
+        <div className="pill-row">
+          <button onClick={() => update(n => { n.fund.saved = Math.max(0, (n.fund.saved || 0) + 25); })}>+$25</button>
+          <button onClick={() => update(n => { n.fund.saved = Math.max(0, (n.fund.saved || 0) + 100); })}>+$100</button>
+          <button onClick={() => update(n => { n.fund.saved = Math.max(0, (n.fund.saved || 0) - 25); })}>−$25</button>
+        </div>
+        <div className="formline" style={{ marginTop: 10 }}>
+          <input type="number" min="1" defaultValue={f.goal} onBlur={e => { const g = Number(e.target.value); if (g > 0) update(n => { n.fund.goal = g; }); }} />
+          <span className="muted">goal</span>
+        </div>
+      </div>
+    </div>
+    <div className="card">
+      <form className="formmoney" onSubmit={submit}>
+        <select value={form.type} onChange={e => setForm({ ...form, type: e.target.value })}><option value="spend">Spend</option><option value="income">Income</option></select>
+        <input type="number" step="0.01" min="0.01" placeholder="Amount" value={form.amount} onChange={e => setForm({ ...form, amount: e.target.value })} />
+        <input placeholder="Category, e.g. Groceries" value={form.category} onChange={e => setForm({ ...form, category: e.target.value })} />
+        <input placeholder="Note" value={form.note} onChange={e => setForm({ ...form, note: e.target.value })} />
+        <input type="date" value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} />
+        <button className="primary">Add</button>
+      </form>
+    </div>
+    <div className="card">
+      {entries.map(m => <div className="item" key={m.id}>
+        <div style={{ flex: 1 }}><b>{m.category || "Other"}</b> <span className="muted">{m.note || ""} · {m.date}</span></div>
+        <span>{m.type === "income" ? "+" : "−"}{fmtMoney(m.amount)}</span>
+        <button className="danger" aria-label="Delete entry" onClick={() => update(n => { n.money = n.money.filter(v => v.id !== m.id); })}>×</button>
+      </div>)}
+      {!entries.length && <p className="empty">Nothing logged this month.</p>}
+    </div>
+  </>;
+}
+
+function HealthPage({ s, update, selected }) {
+  const days = Array.from({ length: 7 }, (_, i) => addDays(selected, i - 6));
+  return <>
+    <h1>Health</h1>
+    <p className="sub">Water, sleep and mood for {fmtLong(selected)}</p>
+    <div className="grid2">
+      <div className="card"><h2>Water</h2><p className="muted">{s.water[selected] || 0} of 8 glasses</p><Glasses s={s} update={update} d={selected} /></div>
+      <div className="card"><h2>Sleep and mood</h2>
+        <p><SleepInput s={s} update={update} d={selected} /> hours last night</p>
+        <h3 style={{ marginTop: 14 }}>Mood</h3><Moods s={s} update={update} d={selected} /></div>
+    </div>
+    <div className="card"><h2>Last seven days</h2>
+      <table className="tbl"><tbody>
+        <tr><th>Day</th><th>Water</th><th>Sleep</th><th>Mood</th></tr>
+        {days.map(x => <tr key={x}><td>{fmtShort(x)}</td><td>{s.water[x] || 0} / 8</td><td>{s.sleep[x] ?? "–"}</td><td>{s.mood[x] ? MOODS[s.mood[x]] : "–"}</td></tr>)}
+      </tbody></table></div>
+  </>;
+}
+
+function ReviewPage({ s, update, selected }) {
+  const mon = mondayOf(selected), days = weekDays(mon), r = s.reviews[mon] || {};
+  const kept = days.reduce((a, x) => a + s.habits.filter(h => habitDone(s, h.id, x)).length, 0);
+  const possible = s.habits.length * 7;
+  const keptPct = possible ? Math.round(kept / possible * 100) : 0;
+  const tasks = s.events.filter(e => e.kind === "task" && days.includes(e.date));
+  const tasksDone = tasks.filter(e => e.done).length;
+  const glasses = days.reduce((a, x) => a + (s.water[x] || 0), 0);
+  const spent = s.money.filter(m => m.type === "spend" && days.includes(m.date)).reduce((a, m) => a + m.amount, 0);
+  const moods = days.map(x => s.mood[x]).filter(Boolean);
+  const avgMood = moods.length ? (moods.reduce((a, b) => a + b, 0) / moods.length).toFixed(1) : "–";
+  const prompts = [["wins", "What were the wins?"], ["drained", "What drained you?"], ["learned", "What did you learn?"], ["next", "What will you stop, start and continue?"]];
+  return <>
+    <h1>Review</h1>
+    <p className="sub">Week of {fmtShort(mon)} to {fmtShort(days[6])}. Look back, then plan.</p>
+    <div className="grid5">
+      <div className="card"><div className="stat-label">Habits kept</div><div className="big">{keptPct}%</div></div>
+      <div className="card"><div className="stat-label">Tasks done</div><div className="big">{tasksDone} of {tasks.length}</div></div>
+      <div className="card"><div className="stat-label">Water</div><div className="big">{glasses} of 56</div></div>
+      <div className="card"><div className="stat-label">Spent</div><div className="big">{fmtMoney(spent)}</div></div>
+      <div className="card"><div className="stat-label">Average mood</div><div className="big">{avgMood}</div></div>
+    </div>
+    <div className="card">{prompts.map(([k, l]) => <div key={k}>
+      <h3 style={{ marginTop: 14 }}>{l}</h3>
+      <textarea value={r[k] || ""} onChange={e => update(n => { n.reviews[mon] = n.reviews[mon] || {}; n.reviews[mon][k] = e.target.value; })} />
+    </div>)}</div>
+  </>;
+}
+
+function LifePage({ s, update }) {
+  const L = s.life, t = today();
+  const view = L.view || t.slice(0, 7);
+  const [y, m] = view.split("-").map(Number);
+  const day = L.day || t;
+  const first = new Date(y, m - 1, 1).getDay(), last = new Date(y, m, 0).getDate();
+  const cells = [];
+  for (let i = 0; i < first; i++) cells.push(<span key={"p" + i} />);
+  for (let i = 1; i <= last; i++) {
+    const k = ymd(new Date(y, m - 1, i));
+    const its = lifeDayItems(L, k);
+    const cls = ["lp-day", its.some(x => x.exam) ? "exam" : "", k === t ? "today" : "", k === day ? "sel" : ""].join(" ");
+    cells.push(<button key={k} className={cls} onClick={() => update(n => { n.life.day = k; })}>
+      <span className="n">{i}</span>{its.slice(0, 2).map((x, j) => <span key={j} className="lp-tag">{x.short || x.title}</span>)}</button>);
+  }
+  const shiftMonth = d => update(n => { const [yy, mm] = (n.life.view || t.slice(0, 7)).split("-").map(Number); n.life.view = ymd(new Date(yy, mm - 1 + d, 1)).slice(0, 7); });
+  const up = lifeCountdown(L);
+  const n = up ? Math.round((parseYmd(up.date) - parseYmd(t)) / 864e5) : null;
+  const dayList = lifeDayItems(L, day);
+  const opps = lifeOpps(L).filter(o => !o.removed);
+
+  const removeItem = id => update(n => { n.life.over[id] = { ...(n.life.over[id] || {}), removed: true, removedAt: today() }; });
+  const restoreItem = (id, base) => {
+    const at = lifeRemovedAt(s.life, id, base);
+    if (today() < lockDate(at)) return;
+    update(n => { n.life.over[id] = { ...(n.life.over[id] || {}), removed: false, removedAt: null }; });
+  };
+  const setStatus = (id, status) => update(n => { n.life.over[id] = { ...(n.life.over[id] || {}), status }; });
+
+  const removed = [];
+  lifeOpps(L).filter(o => o.removed).forEach(o => removed.push({ id: o.id, title: o.title, type: "Opportunity", base: o }));
+  [...LIFE.planned, ...LIFE.events, ...L.events].forEach(e => { if (lifeRemoved(L, e.id, e)) removed.push({ id: e.id, title: e.title, type: "Calendar", base: e }); });
+  [...LIFE.goals, ...L.goals].forEach(g => { if (lifeRemoved(L, g.id, g)) removed.push({ id: g.id, title: g.title, type: "Goal", base: g }); });
+
+  const [ev, setEv] = useState({ title: "", date: "" });
+  const [opp, setOpp] = useState({ title: "", url: "", date: "", note: "" });
+  const [goal, setGoal] = useState("");
+
+  return <>
+    <h1>Life plan</h1>
+    <p className="sub">Your exams, applications, goals and calendar. Saved in this browser.</p>
+    <div className="card" style={{ display: "flex", gap: 18, alignItems: "center", flexWrap: "wrap" }}>
+      <div style={{ minWidth: 110, textAlign: "center" }}>
+        <div className="big" style={{ fontSize: 52, color: "var(--accent)" }}>{up ? (n === 0 ? "Today" : n) : "–"}</div>
+        {n ? <div className="muted">{n === 1 ? "day to go" : "days to go"}</div> : null}
+      </div>
+      <div>{up ? <><b style={{ fontSize: 18 }}>{up.title}</b><div className="muted">{fmtLong(up.date)}{up.note ? " · " + up.note : ""}</div></> : "Nothing coming up. Add your next date below."}</div>
+    </div>
+
+    <div className="grid2">
+      <div className="card">
+        <div className="row" style={{ justifyContent: "space-between" }}>
+          <h2 style={{ margin: 0 }}>{parseYmd(view + "-01").toLocaleDateString(undefined, { month: "long", year: "numeric" })}</h2>
+          <div className="row"><button onClick={() => shiftMonth(-1)}>‹</button><button onClick={() => update(n => { n.life.view = t.slice(0, 7); n.life.day = t; })}>Today</button><button onClick={() => shiftMonth(1)}>›</button></div>
+        </div>
+        <div className="lp-grid" style={{ marginTop: 12 }}>
+          {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map(d => <div key={d} className="muted" style={{ textAlign: "center", fontSize: 12 }}>{d}</div>)}
+          {cells}
+        </div>
+        <p className="muted" style={{ marginTop: 8 }}>Exams are shaded. Applications you are not sure about show as tags.</p>
+        <h3 style={{ marginTop: 14 }}>{fmtLong(day)}</h3>
+        {dayList.map((x, i) => <div className="item" key={i}>
+          <span style={{ flex: 1 }}><b>{x.title}</b>{x.note ? <div className="muted">{x.note}</div> : null}</span>
+          {x.removable && <button className="danger" aria-label="Remove" onClick={() => removeItem(x.id)}>×</button>}
+        </div>)}
+        <form className="formline" style={{ marginTop: 10 }} onSubmit={e => { e.preventDefault(); if (!ev.title.trim()) return;
+          update(n => { n.life.events.push({ id: uid(), title: ev.title.trim(), date: ev.date || day }); }); setEv({ title: "", date: "" }); }}>
+          <input value={ev.title} onChange={e => setEv({ ...ev, title: e.target.value })} placeholder="Add something to a day" />
+          <input type="date" value={ev.date} onChange={e => setEv({ ...ev, date: e.target.value })} />
+          <button className="primary">Add</button>
+        </form>
+      </div>
+
+      <div className="card">
+        <h2>Things to join and applications</h2>
+        <p className="muted">Open a section. Pick a status from the menu.</p>
+        {LIFE_GROUPS.map(([g, label]) => {
+          const list = opps.filter(o => lifeGroup(o) === g).sort((a, b) => lifeWhen(a).localeCompare(lifeWhen(b)));
+          if (!list.length) return null;
+          return <details className="lp-sec" key={g} open={g === 1}>
+            <summary>{label} ({list.length})</summary>
+            {list.map(o => <div className="item" key={o.id}>
+              <span style={{ flex: 1, minWidth: 0 }}><b>{o.url ? <a href={o.url} target="_blank" rel="noopener">{o.title}</a> : o.title}</b>
+                <div className="muted">{o.note || ""}{o.from ? " · " + lifeRange(o.from, o.to || o.from) : ""}</div></span>
+              <select style={{ width: "auto" }} value={o.status} aria-label={"Status of " + o.title} onChange={e => setStatus(o.id, Number(e.target.value))}>
+                {LIFE_STATUS.map((x, i) => <option key={i} value={i}>{x}</option>)}
+              </select>
+              <button className="danger" aria-label="Remove" onClick={() => removeItem(o.id)}>×</button>
+            </div>)}
+          </details>;
+        })}
+        <form className="formline" style={{ marginTop: 10, flexWrap: "wrap" }} onSubmit={e => { e.preventDefault(); if (!opp.title.trim()) return;
+          const d = opp.date || null;
+          update(n => { n.life.extra.push({ id: uid(), title: opp.title.trim(), url: opp.url || undefined, note: opp.note, from: d, to: d, status: 4, pri: 2, kind: "found" }); });
+          setOpp({ title: "", url: "", date: "", note: "" }); }}>
+          <input value={opp.title} onChange={e => setOpp({ ...opp, title: e.target.value })} placeholder="Add an opportunity" />
+          <input value={opp.url} onChange={e => setOpp({ ...opp, url: e.target.value })} placeholder="Link (optional)" />
+          <input type="date" value={opp.date} onChange={e => setOpp({ ...opp, date: e.target.value })} />
+          <input value={opp.note} onChange={e => setOpp({ ...opp, note: e.target.value })} placeholder="Note (optional)" />
+          <button className="primary">Add</button>
+        </form>
+      </div>
+    </div>
+
+    <div className="grid2">
+      <div className="card">
+        <h2>Stuff I want to do</h2>
+        {[...LIFE.goals, ...L.goals].filter(g => !lifeRemoved(L, g.id, g)).map(g => {
+          const done = !!(L.over[g.id] && L.over[g.id].done);
+          return <div className="item" key={g.id}>
+            <input type="checkbox" checked={done} onChange={() => update(n => { const v = n.life.over[g.id] || {}; n.life.over[g.id] = { ...v, done: !v.done }; })} />
+            <span style={{ flex: 1 }} className={done ? "done" : ""}><b>{g.title}</b>{g.note ? <div className="muted">{g.note}</div> : null}</span>
+            <button className="danger" aria-label="Remove" onClick={() => removeItem(g.id)}>×</button>
+          </div>;
+        })}
+        <form className="formline" style={{ marginTop: 10 }} onSubmit={e => { e.preventDefault(); if (!goal.trim()) return;
+          update(n => { n.life.goals.push({ id: uid(), title: goal.trim(), note: "" }); }); setGoal(""); }}>
+          <input value={goal} onChange={e => setGoal(e.target.value)} placeholder="Something new you want to do" />
+          <button className="primary">Add goal</button>
+        </form>
+      </div>
+      <div className="card">
+        <h2>Removed</h2>
+        <p className="muted">Removed items stay here for two months, then you can put them back.</p>
+        {removed.map(r => {
+          const at = lifeRemovedAt(L, r.id, r.base);
+          const lock = lockDate(at);
+          return <div className="item" key={r.id + r.type}>
+            <span style={{ flex: 1 }}><b>{r.title}</b><div className="muted">{r.type}</div></span>
+            {t >= lock ? <button onClick={() => restoreItem(r.id, r.base)}>Put back</button>
+              : <span className="muted">Can be put back on {fmtLong(lock)}</span>}
+          </div>;
+        })}
+        {!removed.length && <p className="empty">Nothing removed.</p>}
+      </div>
+    </div>
+  </>;
+}
+
+function SettingsPage({ s, update, setS }) {
+  const exportData = () => {
+    const blob = new Blob([JSON.stringify(s, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "dayfold-backup-" + today() + ".json";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  const importData = e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    file.text().then(text => {
+      try {
+        const data = JSON.parse(text);
+        if (typeof data !== "object" || data === null) throw new Error("bad");
+        setS({ ...defaults(), ...data, life: data.life || lifeDefaults() });
+      } catch (err) { alert("That file is not a Dayfold backup."); }
+      e.target.value = "";
+    });
+  };
+  return <>
+    <h1>Settings</h1>
+    <p className="sub">Look and your data.</p>
+    <div className="card"><h2>Look</h2>
+      <div className="pill-row">{THEMES.map(([k, l]) =>
+        <button key={k} className={s.theme === k ? "primary" : ""} onClick={() => update(n => { n.theme = k; })}>{l}</button>)}</div>
+    </div>
+    <div className="card"><h2>Your data</h2>
+      <p className="muted">Everything is stored in this browser only. Export a backup to keep a copy or move to another device.</p>
+      <div className="pill-row">
+        <button className="primary" onClick={exportData}>Export backup</button>
+        <label className="fileBtn"><input type="file" accept="application/json" onChange={importData} hidden />Import backup</label>
+        <button className="danger" onClick={() => { if (confirm("Erase everything saved in this browser? This cannot be undone.")) setS(defaults()); }}>Erase everything</button>
+      </div>
+    </div>
+  </>;
+}
+
+/* ---------- App shell ---------- */
+const PAGES = [
+  ["today", "Today", TodayPage], ["calendar", "Calendar", CalendarPage], ["life", "Life plan", LifePage],
+  ["journal", "Journal", JournalPage], ["notes", "Notes", NotesPage], ["goals", "Goals", GoalsPage],
+  ["habits", "Habits", HabitsPage], ["money", "Money", MoneyPage], ["health", "Health", HealthPage],
+  ["review", "Review", ReviewPage], ["settings", "Settings", SettingsPage]
+];
+
+function App() {
+  const [s, setS] = useState(loadState);
+  const [hash, setHash] = useState(location.hash || "#today");
+  const [selected, setSelected] = useState(today());
+
+  useEffect(() => { localStorage.setItem(KEY, JSON.stringify(s)); document.body.className = "theme-" + s.theme; }, [s]);
+  useEffect(() => {
+    const f = () => setHash(location.hash || "#today");
+    window.addEventListener("hashchange", f);
+    return () => window.removeEventListener("hashchange", f);
+  }, []);
+
+  const update = fn => setS(prev => { const next = JSON.parse(JSON.stringify(prev)); fn(next); return next; });
+  const page = PAGES.find(p => p[0] === hash.slice(1)) || PAGES[0];
+  const Page = page[2];
+  return <div className="app">
+    <aside>
+      <div className="brand">Dayfold</div>
+      <nav>{PAGES.map(([k, l]) => <a key={k} href={"#" + k} className={k === page[0] ? "on" : ""}>{l}</a>)}</nav>
+      <div className="side-foot">Today is {fmtLong(today())}</div>
+    </aside>
+    <main>
+      <Page s={s} update={update} selected={selected} setSelected={setSelected} setS={setS} />
+    </main>
+  </div>;
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
