@@ -2735,7 +2735,8 @@ function LifePage({
   });
   const restoreItem = (id, base) => {
     const at = lifeRemovedAt(s.life, id, base);
-    if (today() < lockDate(at)) return;
+    const isGoal = [...LIFE.goals, ...s.life.goals].some(g => g.id === id);
+    if (!isGoal && today() < lockDate(at)) return;
     update(n => {
       n.life.over[id] = {
         ...(n.life.over[id] || {}),
@@ -3080,7 +3081,7 @@ function LifePage({
       }
     }, /*#__PURE__*/React.createElement("b", null, r.title), /*#__PURE__*/React.createElement("div", {
       className: "muted"
-    }, r.type)), t >= lock ? /*#__PURE__*/React.createElement("button", {
+    }, r.type)), t >= lock || r.type === "Goal" ? /*#__PURE__*/React.createElement("button", {
       onClick: () => restoreItem(r.id, r.base)
     }, "Put back") : /*#__PURE__*/React.createElement("span", {
       className: "muted"

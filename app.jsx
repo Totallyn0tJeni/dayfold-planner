@@ -798,7 +798,8 @@ function LifePage({ s, update }) {
   const removeItem = id => update(n => { n.life.over[id] = { ...(n.life.over[id] || {}), removed: true, removedAt: today() }; });
   const restoreItem = (id, base) => {
     const at = lifeRemovedAt(s.life, id, base);
-    if (today() < lockDate(at)) return;
+    const isGoal = [...LIFE.goals, ...s.life.goals].some(g => g.id === id);
+    if (!isGoal && today() < lockDate(at)) return;
     update(n => { n.life.over[id] = { ...(n.life.over[id] || {}), removed: false, removedAt: null }; });
   };
   const setStatus = (id, status) => update(n => { n.life.over[id] = { ...(n.life.over[id] || {}), status }; });
@@ -903,7 +904,7 @@ function LifePage({ s, update }) {
           const lock = lockDate(at);
           return <div className="item" key={r.id + r.type}>
             <span style={{ flex: 1 }}><b>{r.title}</b><div className="muted">{r.type}</div></span>
-            {t >= lock ? <button onClick={() => restoreItem(r.id, r.base)}>Put back</button>
+            {t >= lock || r.type === "Goal" ? <button onClick={() => restoreItem(r.id, r.base)}>Put back</button>
               : <span className="muted">Can be put back on {fmtLong(lock)}</span>}
           </div>;
         })}
