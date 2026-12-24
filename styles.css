@@ -223,3 +223,6 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--a
 .item { border-radius: 16px; }
 .scene-sm { height: 110px; margin-bottom: 16px; border-radius: 26px; }
 .empty::before { content: "🫧 "; }
+/* Easier to read placeholder examples */
+::placeholder { color: #8f6479 !important; opacity: 1 !important; font-style: italic; }
+.empty { color: #7d5669; }

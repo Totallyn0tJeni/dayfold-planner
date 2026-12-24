@@ -1063,6 +1063,19 @@ function SettingsPage({ s, update, setS }) {
       <div className="pill-row">{THEMES.map(([k, l]) =>
         <button key={k} className={s.theme === k ? "primary" : ""} onClick={() => update(n => { n.theme = k; })}>{l}</button>)}</div>
     </div>
+    <div className="card"><h2>Starter examples</h2>
+      <p className="muted">Adds a few sample habits, tasks, a note and a book so you can see how each page works. You can delete them any time.</p>
+      <button className="primary" onClick={() => update(n => {
+        const h1 = uid(), h2 = uid(), t = today();
+        n.habits.push({ id: h1, name: "Drink water" }, { id: h2, name: "Take a walk" });
+        n.habitLog[addDays(t, -1)] = { [h1]: true, [h2]: true };
+        n.habitLog[addDays(t, -2)] = { [h1]: true };
+        n.events.push({ id: uid(), date: t, start: "15:00", end: null, title: "Coffee with a friend", kind: "event", done: false },
+          { id: uid(), date: t, start: null, end: null, title: "Reply to an email", kind: "task", done: false });
+        n.notes.push({ id: uid(), title: "My first note", body: "Write anything here. This note saves as you type.", updated: Date.now() });
+        n.books.push({ id: uid(), title: "A book I want to read", total: 200, read: 40, status: "reading" });
+      })}>Add starter examples</button>
+    </div>
     <div className="card"><h2>Your data</h2>
       <p className="muted">Everything is stored in this browser only. Export a backup to keep a copy or move to another device.</p>
       <div className="pill-row">
