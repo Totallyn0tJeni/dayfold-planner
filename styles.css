@@ -185,15 +185,15 @@ aside nav { flex-wrap: wrap !important; overflow: visible !important; }
 
 /* Cutesy pass: pink palette, emoji tabs, bubbly buttons */
 body.theme-blossom { --bg: #fff5fa; --panel: #ffffff; --ink: #6a3f58; --muted: #b98aa3; --accent: #f282b4; --accent-ink: #fff; --soft: #ffe6f1; --line: #fcd6e7; }
-body { background: linear-gradient(160deg, #fff5fa 0%, #fbeefe 100%) fixed !important; }
+body { background: linear-gradient(160deg, var(--bg) 0%, var(--soft) 100%) fixed !important; }
 h1, h2, h3 { color: var(--ink); }
 h1 { font-size: 44px !important; }
 h1::after { content: " ✨" !important; font-size: .5em; }
 button.primary, .btn-primary { background: var(--accent) !important; color: #fff !important; border: 0 !important; }
-button { background: #fff; border: 1px solid var(--line); color: var(--ink); }
-.card { border: 2px dashed #fbd3e3 !important; background: #fff !important; }
+button { background: var(--panel); border: 1px solid var(--line); color: var(--ink); }
+.card { border: 2px dashed var(--line) !important; background: var(--panel) !important; }
 .card:hover { border-style: solid; }
-aside { background: #fff !important; border-bottom: 2px dashed #fbd3e3 !important; }
+aside { background: var(--panel) !important; border-bottom: 2px dashed #fbd3e3 !important; }
 aside .brand::before { content: "🌸 " !important; }
 aside nav a { color: var(--ink) !important; font-weight: 700; }
 aside nav a[href="#today"]::before { content: "☀️ "; }
@@ -212,12 +212,12 @@ aside nav a[href="#review"]::before { content: "🌙 "; }
 aside nav a[href="#settings"]::before { content: "⚙️ "; }
 .strip button.on { background: var(--accent) !important; color: #fff !important; }
 .strip button.today::after { content: " 💖"; }
-.qcard { border: 2px dashed #fbd3e3; background: #fff; }
+.qcard { border: 2px dashed var(--line); background: var(--panel); }
 .qcard:hover { transform: translateY(-3px) rotate(-.4deg); transition: transform .15s; }
 .qicon { font-size: 28px; }
 .empty::before { content: "(ᵔᴥᵔ) "; }
 .flash { background: #ffe6f1 !important; color: var(--ink); }
-input, textarea, select { background: #fffafd; border: 2px solid #fbd3e3 !important; }
+input, textarea, select { background: var(--panel); color: var(--ink); border: 2px solid var(--line) !important; }
 input:focus, textarea:focus, select:focus { outline: none; border-color: var(--accent) !important; box-shadow: 0 0 0 4px #ffd6ea; }
 .bar i { background: linear-gradient(90deg, #f7a6cb, #f282b4); }
 .item { border-radius: 16px; }
