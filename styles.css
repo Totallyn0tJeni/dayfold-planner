@@ -151,3 +151,6 @@ details.lp-sec summary { font-weight: 600; }
 .brand::before { content: "🌸 "; }
 nav a { border-radius: 999px; }
 nav a.on { box-shadow: 0 3px 10px rgba(184, 51, 106, 0.2); }
+
+/* Theme scene banner */
+.scene { width: 100%; height: 150px; border-radius: 22px; display: block; margin-bottom: 14px; box-shadow: 0 6px 18px rgba(0, 0, 0, .08); }

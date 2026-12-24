@@ -191,6 +191,79 @@ function Tree({ days, size = 34 }) {
   </svg>;
 }
 
+/* Original scenes, one per theme, drawn as simple shapes. */
+const SCENES = {
+  blossom: <g>
+    <rect width="600" height="160" fill="#ffe3ee" />
+    <circle cx="500" cy="46" r="24" fill="#fff6fa" />
+    <path d="M0 118 Q150 72 300 108 T600 98 V160 H0Z" fill="#f7c6d9" />
+    <path d="M0 142 Q200 104 380 138 T600 132 V160 H0Z" fill="#e89ab8" />
+    {[[80, 72], [212, 56], [352, 66], [480, 60]].map(([x, y], i) => <g key={i}>
+      <rect x={x - 3} y={y} width="6" height="42" fill="#9a5b6e" />
+      <circle cx={x} cy={y} r="22" fill="#ffd1e0" /><circle cx={x + 13} cy={y - 8} r="12" fill="#ffb8cf" /></g>)}
+  </g>,
+  sea: <g>
+    <rect width="600" height="160" fill="#d6f0f7" />
+    <circle cx="460" cy="44" r="22" fill="#fff3c4" />
+    <path d="M0 96 Q75 84 150 96 T300 96 T450 96 T600 96 V160 H0Z" fill="#7cc4dc" />
+    <path d="M0 116 Q75 104 150 116 T300 116 T450 116 T600 116 V160 H0Z" fill="#4fa8c8" />
+    <path d="M0 136 Q75 124 150 136 T300 136 T450 136 T600 136 V160 H0Z" fill="#2f86ab" />
+    <path d="M210 92 L250 92 L240 102 L218 102Z" fill="#fff" /><path d="M234 92 V66 L262 90Z" fill="#fffaf2" />
+  </g>,
+  desert: <g>
+    <rect width="600" height="160" fill="#fbe2b8" />
+    <circle cx="300" cy="62" r="34" fill="#f5a04a" />
+    <path d="M0 110 Q140 80 260 108 T600 96 V160 H0Z" fill="#e9b97a" />
+    <path d="M0 136 Q180 112 340 134 T600 124 V160 H0Z" fill="#d89a58" />
+    <path d="M470 80 L480 60 L490 80 Z" fill="#8c6a3f" /><rect x="476" y="80" width="6" height="22" fill="#8c6a3f" />
+  </g>,
+  night: <g>
+    <rect width="600" height="160" fill="#1b2240" />
+    {[[60, 22], [130, 46], [220, 18], [330, 40], [420, 14], [520, 36], [560, 60]].map(([x, y], i) => <circle key={i} cx={x} cy={y} r="1.6" fill="#fff" />)}
+    <circle cx="500" cy="44" r="20" fill="#eef0ff" />
+    <path d="M0 102 L120 58 L220 96 L330 48 L450 100 L600 62 V160 H0Z" fill="#2c3766" />
+    <path d="M0 124 H600 V160 H0Z" fill="#253059" />
+    <path d="M330 132 H470" stroke="#e8ebff" strokeWidth="2" opacity=".35" />
+  </g>,
+  lantern: <g>
+    <rect width="600" height="160" fill="#2a1620" />
+    <circle cx="300" cy="150" r="90" fill="#f5a04a" opacity=".12" />
+    {[[90, 60], [200, 40], [320, 70], [440, 46], [530, 78]].map(([x, y], i) => <g key={i}>
+      <circle cx={x} cy={y} r="18" fill="#f5a04a" opacity=".35" />
+      <ellipse cx={x} cy={y} rx="11" ry="14" fill="#ffb86b" />
+      <path d={`M${x} ${y - 14} V${y + 14}`} stroke="#8d4a2a" strokeWidth="1" /></g>)}
+    <path d="M0 150 Q300 132 600 150 V160 H0Z" fill="#3a2030" />
+  </g>,
+  coral: <g>
+    <rect width="600" height="160" fill="#bfe6ee" />
+    <circle cx="520" cy="34" r="16" fill="#fff6e8" />
+    <path d="M0 120 Q300 100 600 120 V160 H0Z" fill="#7ccad2" />
+    <path d="M70 160 V110 M70 124 L54 108 M70 130 L86 114" stroke="#e0654f" strokeWidth="7" strokeLinecap="round" fill="none" />
+    <path d="M230 160 V116 M230 132 L214 116 M230 120 L246 104" stroke="#f08a6e" strokeWidth="7" strokeLinecap="round" fill="none" />
+    <path d="M480 160 V112 M480 128 L466 114 M480 122 L494 108" stroke="#e0654f" strokeWidth="7" strokeLinecap="round" fill="none" />
+    {[[150, 60], [380, 52], [300, 84]].map(([x, y], i) => <circle key={i} cx={x} cy={y} r="4" fill="#fff" opacity=".7" />)}
+  </g>,
+  morning: <g>
+    <rect width="600" height="160" fill="#f4f8ec" />
+    <circle cx="300" cy="50" r="26" fill="#ffe27a" />
+    <path d="M0 110 Q160 70 320 104 T600 96 V160 H0Z" fill="#a9d18e" />
+    <path d="M0 134 Q220 108 420 130 T600 124 V160 H0Z" fill="#7fb06a" />
+  </g>,
+  moonlight: <g>
+    <rect width="600" height="160" fill="#101634" />
+    {[[70, 26], [170, 60], [260, 18], [380, 40], [470, 16], [556, 52]].map(([x, y], i) => <circle key={i} cx={x} cy={y} r="1.5" fill="#fff" />)}
+    <circle cx="520" cy="42" r="22" fill="#e6e0ff" /><circle cx="530" cy="36" r="20" fill="#101634" />
+    <path d="M0 116 Q200 90 360 116 T600 108 V160 H0Z" fill="#22305e" />
+    <path d="M0 138 Q240 122 600 138 V160 H0Z" fill="#1a2650" />
+  </g>
+};
+
+function Scene({ theme }) {
+  return <svg className="scene" viewBox="0 0 600 160" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Scene for this theme">
+    {SCENES[theme] || SCENES.blossom}
+  </svg>;
+}
+
 function NextFor({ s, update }) {
   const now = new Date(), t = today(), hhmm = pad(now.getHours()) + ":" + pad(now.getMinutes());
   const todays = s.events.filter(e => e.date === t && !e.done);
@@ -254,6 +327,7 @@ function TodayPage({ s, update, selected, setSelected }) {
     setText("");
   };
   return <>
+    <Scene theme={s.theme} />
     <h1>{isToday ? hello : fmtLong(selected)}</h1>
     <p className="sub">{isToday ? fmtLong(selected) : <>Planning ahead · <button onClick={() => setSelected(today())}>Back to today</button></>}</p>
     <p className="muted" style={{ marginTop: -4 }}>{activeDays(s)} day streak of any habit · {habitTotalKept(s)} habit ticks in all · {s.habits.filter(x => habitDone(s, x.id, today())).length} of {s.habits.length} habits done today</p>
