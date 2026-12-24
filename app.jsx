@@ -258,8 +258,8 @@ const SCENES = {
   </g>
 };
 
-function Scene({ theme }) {
-  return <svg className="scene" viewBox="0 0 600 160" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Scene for this theme">
+function Scene({ theme, small }) {
+  return <svg className={"scene" + (small ? " scene-sm" : "")} viewBox="0 0 600 160" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Scene for this theme">
     {SCENES[theme] || SCENES.blossom}
   </svg>;
 }
@@ -1127,6 +1127,7 @@ function App() {
       <div className="side-foot">Today is {fmtLong(today())}</div>
     </aside>
     <main>
+      {page[0] !== "today" && <Scene theme={s.theme} small />}
       <Page s={s} update={update} selected={selected} setSelected={setSelected} setS={setS} />
     </main>
   </div>;

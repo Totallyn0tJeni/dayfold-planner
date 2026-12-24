@@ -230,6 +230,8 @@ input, textarea, select { background: #fffafd; border: 2px solid #fbd3e3 !import
 input:focus, textarea:focus, select:focus { outline: none; border-color: var(--accent) !important; box-shadow: 0 0 0 4px #ffd6ea; }
 .bar i { background: linear-gradient(90deg, #f7a6cb, #f282b4); }
 .item { border-radius: 16px; }
+.scene-sm { height: 110px; margin-bottom: 16px; border-radius: 26px; }
+.empty::before { content: "🫧 "; }
 </style>
 </head>
 <body class="theme-blossom">
@@ -1420,10 +1422,11 @@ const SCENES = {
   }))
 };
 function Scene({
-  theme
+  theme,
+  small
 }) {
   return /*#__PURE__*/React.createElement("svg", {
-    className: "scene",
+    className: "scene" + (small ? " scene-sm" : ""),
     viewBox: "0 0 600 160",
     preserveAspectRatio: "xMidYMid slice",
     role: "img",
@@ -3597,7 +3600,10 @@ function App() {
     className: k === page[0] ? "on" : ""
   }, l))), /*#__PURE__*/React.createElement("div", {
     className: "side-foot"
-  }, "Today is ", fmtLong(today()))), /*#__PURE__*/React.createElement("main", null, /*#__PURE__*/React.createElement(Page, {
+  }, "Today is ", fmtLong(today()))), /*#__PURE__*/React.createElement("main", null, page[0] !== "today" && /*#__PURE__*/React.createElement(Scene, {
+    theme: s.theme,
+    small: true
+  }), /*#__PURE__*/React.createElement(Page, {
     s: s,
     update: update,
     selected: selected,

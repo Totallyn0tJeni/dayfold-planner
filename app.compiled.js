@@ -696,10 +696,11 @@ const SCENES = {
   }))
 };
 function Scene({
-  theme
+  theme,
+  small
 }) {
   return /*#__PURE__*/React.createElement("svg", {
-    className: "scene",
+    className: "scene" + (small ? " scene-sm" : ""),
     viewBox: "0 0 600 160",
     preserveAspectRatio: "xMidYMid slice",
     role: "img",
@@ -2873,7 +2874,10 @@ function App() {
     className: k === page[0] ? "on" : ""
   }, l))), /*#__PURE__*/React.createElement("div", {
     className: "side-foot"
-  }, "Today is ", fmtLong(today()))), /*#__PURE__*/React.createElement("main", null, /*#__PURE__*/React.createElement(Page, {
+  }, "Today is ", fmtLong(today()))), /*#__PURE__*/React.createElement("main", null, page[0] !== "today" && /*#__PURE__*/React.createElement(Scene, {
+    theme: s.theme,
+    small: true
+  }), /*#__PURE__*/React.createElement(Page, {
     s: s,
     update: update,
     selected: selected,
