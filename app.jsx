@@ -17,6 +17,9 @@ const MOODS = ["", "Rough", "Low", "Okay", "Good", "Great"];
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const WK = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 const LOCK_MONTHS = 2; // removed items wait two months before they can be put back
+/* Focus flights, brought over from Focus Planner: pick a place to fly to, and the flight lasts as long as you focus. */
+const DESTINATIONS = [["Tokyo", "Japan"], ["Paris", "France"], ["New York", "United States"], ["London", "United Kingdom"], ["Sydney", "Australia"], ["Dubai", "United Arab Emirates"]];
+const FLIGHT_LENGTHS = [25, 50, 90]; // the session lengths Flow offered
 
 /* ---------- Dates and small helpers ---------- */
 const pad = n => String(n).padStart(2, "0");
@@ -32,12 +35,18 @@ const fmtMoney = n => "$" + Number(n || 0).toFixed(2);
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 const lockDate = at => { const d = parseYmd(at); d.setMonth(d.getMonth() + LOCK_MONTHS); return ymd(d); };
 const timeText = e => e.start ? e.start + (e.end ? "–" + e.end : "") : "Anytime";
+const plural = (n, word) => n + " " + word + (n === 1 ? "" : "s");
+const fmtMinutes = m => { const h = Math.floor(m / 60), r = m % 60; return h ? plural(h, "hour") + (r ? " " + plural(r, "minute") : "") : plural(r, "minute"); };
+const fmtClock = ms => { const t = Math.max(0, Math.ceil(ms / 1000)); return pad(Math.floor(t / 60)) + ":" + pad(t % 60); };
+const fmtTimeOfDay = ms => new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+/* Ticking a task done also records the day, so the weekly stats can count it on the day it was finished. */
+function setTaskDone(x, done) { x.done = done; if (done) x.doneAt = today(); else delete x.doneAt; }
 
 /* ---------- Saved data ---------- */
 function defaults() {
   return { theme: "blossom", events: [], habits: [], habitLog: {}, water: {}, sleep: {}, mood: {},
     journal: {}, notes: [], openNote: null, goals: [], money: [], fund: { goal: 1000, saved: 0 }, reviews: {}, life: null,
-    vision: [], books: [] };
+    vision: [], books: [], flights: [], flight: null, lastLanded: null };
 }
 function lifeDefaults() {
   return { over: JSON.parse(JSON.stringify(LIFE_OVER)), events: [], goals: [], extra: [], view: null, day: null };
@@ -276,7 +285,7 @@ function NextFor({ s, update }) {
     <b>Next for you</b>
     {pick ? <p style={{ margin: "6px 0 0" }}>{pick.start ? pick.start + " · " : ""}{pick.title}</p>
       : <p style={{ margin: "6px 0 0" }}>{lifeNext.title} ({lifeNext.note || "today"})</p>}
-    {pick && <button style={{ marginTop: 8 }} onClick={() => update(n => { const x = n.events.find(v => v.id === pick.id); if (x) x.done = true; })}>Mark done</button>}
+    {pick && <button style={{ marginTop: 8 }} onClick={() => update(n => { const x = n.events.find(v => v.id === pick.id); if (x) setTaskDone(x, true); })}>Mark done</button>}
   </div>;
 }
 
@@ -287,7 +296,7 @@ function Strip({ selected, setSelected }) {
 }
 function ItemRow({ e, update }) {
   return <div className="item">
-    {e.kind === "task" && !e.life && <input type="checkbox" checked={e.done} onChange={() => update(n => { const x = n.events.find(v => v.id === e.id); if (x) x.done = !x.done; })} />}
+    {e.kind === "task" && !e.life && <input type="checkbox" checked={e.done} onChange={() => update(n => { const x = n.events.find(v => v.id === e.id); if (x) setTaskDone(x, !x.done); })} />}
     <div style={{ flex: 1 }} className={e.done ? "done" : ""}><b>{e.title}</b>
       <div className="muted">{e.life ? "From Life plan" + (e.note ? " · " + e.note : "") : (e.kind === "task" ? "Task" : "Event") + " · " + timeText(e)}</div></div>
     {!e.life && <button className="danger" aria-label="Delete" onClick={() => update(n => { n.events = n.events.filter(v => v.id !== e.id); })}>×</button>}
@@ -357,6 +366,8 @@ function TodayPage({ s, update, selected, setSelected }) {
       <a className="qcard" href="#journal"><span className="qicon">✎</span><b>Write by hand</b><span className="muted">Draw in your journal</span></a>
       <div className="qcard"><span className="qicon">💧</span><b>Pour a glass</b><span className="muted">{s.water[selected] || 0} of 8 glasses</span><Glasses s={s} update={update} d={selected} /></div>
       <div className="qcard"><span className="qicon">✿</span><b>Keep a habit</b><span className="muted">{done} of {s.habits.length} done today</span></div>
+      <a className="qcard" href="#focus"><span className="qicon">✈</span><b>{s.flight ? "In flight to " + s.flight.dest : "Take a focus flight"}</b>
+        <span className="muted">{s.flight ? "Open to see the time left" : fmtMinutes(focusMinutesOn(s, today())) + " focused today"}</span></a>
     </div>
     <div className="grid2">
       <div className="card"><h2>Day summary</h2><p>{fmtMoney(spent)} spent</p>
@@ -771,10 +782,207 @@ function ReviewPage({ s, update, selected }) {
       <div className="card"><div className="stat-label">Spent</div><div className="big">{fmtMoney(spent)}</div></div>
       <div className="card"><div className="stat-label">Average mood</div><div className="big">{avgMood}</div></div>
     </div>
+    <WeeklyStats s={s} days={days} />
     <div className="card">{prompts.map(([k, l]) => <div key={k}>
       <h3 style={{ marginTop: 14 }}>{l}</h3>
       <textarea value={r[k] || ""} onChange={e => update(n => { n.reviews[mon] = n.reviews[mon] || {}; n.reviews[mon][k] = e.target.value; })} />
     </div>)}</div>
+  </>;
+}
+
+/* ---------- Focus flights (from Focus Planner) ---------- */
+const focusMinutesOn = (s, d) => (s.flights || []).filter(f => f.date === d).reduce((a, f) => a + f.minutes, 0);
+const flightsOn = (s, d) => (s.flights || []).filter(f => f.date === d).length;
+const tasksDoneOn = (s, d) => s.events.filter(e => e.kind === "task" && e.done && (e.doneAt || e.date) === d).length;
+/* Days in a row, counting back from today, with a focus flight or a finished task (the way Flow counted its streak). */
+function activityStreak(s) {
+  let d = today(), c = 0;
+  if (!flightsOn(s, d) && !tasksDoneOn(s, d)) d = addDays(d, -1);
+  while (flightsOn(s, d) || tasksDoneOn(s, d)) { c++; d = addDays(d, -1); }
+  return c;
+}
+const flightLeft = (f, now) => f.paused ? f.left : f.endsAt - now;
+/* Land the plane once its time is up and log the flight for the weekly stats. */
+function landFlight(n) {
+  const f = n.flight, id = "fl-" + f.startedAt;
+  n.flights = n.flights || [];
+  if (!n.flights.some(x => x.id === id)) n.flights.push({ id, date: today(), dest: f.dest, country: f.country, taskId: f.taskId, title: f.title,
+    minutes: f.minutes, startedAt: f.startedAt, landedAt: Date.now() });
+  n.lastLanded = id;
+  n.flight = null;
+}
+
+/* The dotted route with the plane moving along it as the flight goes on. */
+function FlightPath({ progress }) {
+  const p0 = [30, 70], p1 = [300, -10], p2 = [570, 70], t = Math.min(1, Math.max(0, progress));
+  const at = (a, b, c) => (1 - t) * (1 - t) * a + 2 * (1 - t) * t * b + t * t * c;
+  const x = at(p0[0], p1[0], p2[0]), y = at(p0[1], p1[1], p2[1]);
+  const dx = 2 * (1 - t) * (p1[0] - p0[0]) + 2 * t * (p2[0] - p1[0]), dy = 2 * (1 - t) * (p1[1] - p0[1]) + 2 * t * (p2[1] - p1[1]);
+  const angle = Math.atan2(dy, dx) * 180 / Math.PI;
+  const d = `M${p0[0]} ${p0[1]} Q${p1[0]} ${p1[1]} ${p2[0]} ${p2[1]}`;
+  return <svg className="flightpath" viewBox="0 0 600 90" role="img" aria-label={Math.round(t * 100) + " percent of the way there"}>
+    <path d={d} fill="none" style={{ stroke: "var(--line)" }} strokeWidth="3" strokeDasharray="8 6" strokeLinecap="round" />
+    <path d={d} fill="none" style={{ stroke: "var(--accent)" }} strokeWidth="3" strokeLinecap="round" pathLength="100" strokeDasharray={`${t * 100} 100`} />
+    <circle cx={p0[0]} cy={p0[1]} r="7" style={{ fill: "var(--accent)" }} />
+    <circle cx={p2[0]} cy={p2[1]} r="7" style={{ fill: "var(--line)" }} />
+    <g transform={`translate(${x} ${y}) rotate(${angle})`}>
+      <circle r="15" style={{ fill: "var(--accent)" }} />
+      <path d="M-8 0 L8 0 M2 -7 L-1 0 L2 7 M-6 -3 L-8 0 L-6 3" style={{ stroke: "var(--accent-ink)" }} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+    </g>
+  </svg>;
+}
+
+/* A boarding pass barcode that stays the same for the same flight instead of changing on every redraw. */
+function Barcode({ seed }) {
+  let h = 0;
+  for (const c of seed) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  const bars = Array.from({ length: 34 }, (_, i) => { h = (h * 1103515245 + 12345) >>> 0; return { w: h % 2 ? 3 : 2, tall: 26 + (h >> 8) % 14, i }; });
+  return <div className="barcode" aria-hidden="true">{bars.map(b => <i key={b.i} style={{ width: b.w, height: b.tall }} />)}</div>;
+}
+
+function BoardingPass({ dest, mission, minutes, boardsAt, seed }) {
+  return <div className="pass">
+    <div className="pass-head"><span className="muted">Boarding pass</span><b>Focus flight</b></div>
+    <div className="pass-route">
+      <div><div className="pass-city">Home</div><span className="muted">Your desk</span></div>
+      <div className="pass-line" aria-hidden="true"><i /><span>✈</span><i /></div>
+      <div style={{ textAlign: "right" }}><div className="pass-city">{dest[0]}</div><span className="muted">{dest[1]}</span></div>
+    </div>
+    <div className="pass-details">
+      <div><span className="muted">Mission</span><div>{mission}</div></div>
+      <div><span className="muted">Flight time</span><div>{fmtMinutes(minutes)}</div></div>
+      <div><span className="muted">Lands at</span><div>{fmtTimeOfDay(boardsAt + minutes * 60000)} if you leave now</div></div>
+    </div>
+    <Barcode seed={seed} />
+  </div>;
+}
+
+function FocusPage({ s, update }) {
+  const [destIdx, setDestIdx] = useState(0);
+  const [taskId, setTaskId] = useState("");
+  const [minutes, setMinutes] = useState(25);
+  const [phase, setPhase] = useState("book"); // book, boarding; a flight in the air lives in s.flight so it survives page changes
+  const [now, setNow] = useState(Date.now());
+  const f = s.flight;
+
+  useEffect(() => {
+    if (!f || f.paused) return;
+    const tick = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(tick);
+  }, [f && f.paused, f && f.endsAt]);
+
+  useEffect(() => { if (!f) setPhase("book"); }, [!f]);
+
+  const openTasks = s.events.filter(e => e.kind === "task" && !e.done).sort((a, b) => a.date.localeCompare(b.date));
+  const task = openTasks.find(e => e.id === taskId);
+  const dest = DESTINATIONS[destIdx];
+  const landed = s.lastLanded && (s.flights || []).find(x => x.id === s.lastLanded);
+  const clearLanded = () => { update(n => { n.lastLanded = null; }); setTaskId(""); };
+
+  if (f) {
+    const left = flightLeft(f, now), total = f.minutes * 60000;
+    return <>
+      <h1>In flight to {f.dest}</h1>
+      <p className="sub">{f.title || "Free focus"} · lands at {f.paused ? "a later time, since you paused" : fmtTimeOfDay(f.endsAt)}</p>
+      <div className="card flying">
+        <FlightPath progress={(total - left) / total} />
+        <div className="timer" role="timer" aria-live="off">{fmtClock(left)}</div>
+        <p className="muted" style={{ textAlign: "center", margin: "0 0 12px" }}>{f.paused ? "Paused" : "Stay focused"} · {Math.round((total - left) / total * 100)} percent of the way there</p>
+        <div className="row" style={{ justifyContent: "center" }}>
+          <button className="primary" onClick={() => update(n => {
+            const x = n.flight; if (!x) return;
+            if (x.paused) { x.endsAt = Date.now() + x.left; x.paused = false; delete x.left; }
+            else { x.left = x.endsAt - Date.now(); x.paused = true; }
+          })}>{f.paused ? "Resume" : "Pause"}</button>
+          <button className="danger" onClick={() => { if (confirm("Turn back? This flight will not be counted.")) update(n => { n.flight = null; }); }}>Turn back</button>
+        </div>
+      </div>
+    </>;
+  }
+
+  if (landed) {
+    const t = s.events.find(e => e.id === landed.taskId);
+    return <>
+      <h1>Flight complete</h1>
+      <p className="sub">You arrived in {landed.dest}.</p>
+      <div className="grid3">
+        <div className="card"><div className="stat-label">This flight</div><div className="big">{fmtMinutes(landed.minutes)}</div></div>
+        <div className="card"><div className="stat-label">Focused today</div><div className="big">{fmtMinutes(focusMinutesOn(s, today()))}</div></div>
+        <div className="card"><div className="stat-label">Flights today</div><div className="big">{flightsOn(s, today())}</div></div>
+      </div>
+      <div className="row">
+        {t && !t.done && <button className="primary" onClick={() => { update(n => { const x = n.events.find(v => v.id === t.id); if (x) setTaskDone(x, true); }); clearLanded(); }}>Mark "{t.title}" done</button>}
+        <button onClick={clearLanded}>Book another flight</button>
+      </div>
+    </>;
+  }
+
+  if (phase === "boarding") {
+    return <>
+      <h1>Ready to board</h1>
+      <p className="sub">Check your boarding pass, then take off when you are ready to focus.</p>
+      <BoardingPass dest={dest} mission={task ? task.title : "Free focus"} minutes={minutes} boardsAt={now} seed={dest[0] + (task ? task.id : "") + minutes} />
+      <div className="row">
+        <button className="primary" onClick={() => { const t0 = Date.now(); update(n => {
+          n.flight = { dest: dest[0], country: dest[1], taskId: task ? task.id : null, title: task ? task.title : "", minutes, startedAt: t0, endsAt: t0 + minutes * 60000, paused: false };
+        }); setNow(t0); }}>Take off</button>
+        <button onClick={() => setPhase("book")}>Change flight</button>
+      </div>
+    </>;
+  }
+
+  return <>
+    <h1>Focus flight</h1>
+    <p className="sub">Pick a place to fly to and a task to work on. The flight lasts as long as your focus time.</p>
+    <div className="card"><h2>Destination</h2>
+      <div className="pill-row">{DESTINATIONS.map((d, i) => <button key={d[0]} className={i === destIdx ? "primary" : ""} onClick={() => setDestIdx(i)}>{d[0]}</button>)}</div>
+    </div>
+    <div className="card"><h2>Mission</h2>
+      <label className="item"><input type="radio" name="mission" checked={!task} onChange={() => setTaskId("")} /><span style={{ flex: 1 }}><b>Free focus</b><div className="muted">No task, just focus time</div></span></label>
+      {openTasks.slice(0, 8).map(e => <label className="item" key={e.id}>
+        <input type="radio" name="mission" checked={taskId === e.id} onChange={() => setTaskId(e.id)} />
+        <span style={{ flex: 1 }}><b>{e.title}</b><div className="muted">Task for {fmtLong(e.date)}</div></span></label>)}
+      {!openTasks.length && <p className="muted">Add tasks on the Today or Calendar page to fly with one.</p>}
+    </div>
+    <div className="card"><h2>Flight time</h2>
+      <div className="row">
+        {FLIGHT_LENGTHS.map(m => <button key={m} className={minutes === m ? "primary" : ""} onClick={() => setMinutes(m)}>{fmtMinutes(m)}</button>)}
+        <label className="row muted">Or <input type="number" min="1" max="240" style={{ width: 90 }} value={minutes}
+          onChange={e => { const v = Math.round(Number(e.target.value)); if (v >= 1 && v <= 240) setMinutes(v); }} /> minutes</label>
+      </div>
+    </div>
+    <button className="primary" onClick={() => { setNow(Date.now()); setPhase("boarding"); }}>Get my boarding pass</button>
+  </>;
+}
+
+/* ---------- Weekly stats (from Flow) ---------- */
+function WeekBars({ title, total, days, values, color }) {
+  const max = Math.max(1, ...values), t = today();
+  return <div className="card"><div className="row" style={{ justifyContent: "space-between" }}><h2 style={{ margin: 0 }}>{title}</h2><b className="accent">{total}</b></div>
+    <div className="bars">{days.map((d, i) => <div className="bar-col" key={d} title={fmtLong(d) + ": " + values[i]}>
+      <div className="bar-track"><i style={{ height: Math.max(4, values[i] / max * 100) + "%", background: values[i] ? color : "var(--line)" }} /></div>
+      <span className={"muted" + (d === t ? " accent" : "")}>{DAYS[i]}</span></div>)}</div>
+  </div>;
+}
+
+function WeeklyStats({ s, days }) {
+  const focus = days.map(d => focusMinutesOn(s, d));
+  const done = days.map(d => tasksDoneOn(s, d));
+  const flights = days.reduce((a, d) => a + flightsOn(s, d), 0);
+  const focusTotal = focus.reduce((a, b) => a + b, 0), doneTotal = done.reduce((a, b) => a + b, 0);
+  return <>
+    <h2 style={{ marginTop: 8 }}>Focus and finished tasks</h2>
+    <div className="grid3">
+      <div className="card"><div className="stat-label">Day streak, up to today</div><div className="big">{plural(activityStreak(s), "day")}</div>
+        <div className="muted">Days in a row with a focus flight or a finished task</div></div>
+      <div className="card"><div className="stat-label">Focus flights this week</div><div className="big">{flights}</div></div>
+      <div className="card"><div className="stat-label">Tasks finished this week</div><div className="big">{doneTotal}</div>
+        <div className="muted">Counted on the day you ticked them</div></div>
+    </div>
+    <div className="grid2">
+      <WeekBars title="Focus time" total={fmtMinutes(focusTotal)} days={days} values={focus} color="var(--accent)" />
+      <WeekBars title="Tasks finished" total={doneTotal + " in all"} days={days} values={done} color="#5b9a52" />
+    </div>
   </>;
 }
 
@@ -1089,7 +1297,7 @@ function SettingsPage({ s, update, setS }) {
 
 /* ---------- App shell ---------- */
 const PAGES = [
-  ["today", "Today", TodayPage], ["calendar", "Calendar", CalendarPage], ["life", "Life plan", LifePage],
+  ["today", "Today", TodayPage], ["calendar", "Calendar", CalendarPage], ["focus", "Focus flight", FocusPage], ["life", "Life plan", LifePage],
   ["journal", "Journal", JournalPage], ["notes", "Notes", NotesPage], ["templates", "Templates", TemplatesPage],
   ["vision", "Vision board", VisionPage], ["library", "Library", LibraryPage], ["goals", "Goals", GoalsPage],
   ["habits", "Habits", HabitsPage], ["money", "Money", MoneyPage], ["health", "Health", HealthPage],
@@ -1131,6 +1339,15 @@ function App() {
   }, []);
 
   const update = fn => setS(prev => { const next = JSON.parse(JSON.stringify(prev)); fn(next); return next; });
+  /* A focus flight keeps going on any page, and lands when its time is up. */
+  useEffect(() => {
+    const tick = setInterval(() => setS(prev => {
+      const f = prev.flight;
+      if (!f || f.paused || f.endsAt > Date.now()) return prev;
+      const next = JSON.parse(JSON.stringify(prev)); landFlight(next); return next;
+    }), 1000);
+    return () => clearInterval(tick);
+  }, []);
   const page = PAGES.find(p => p[0] === hash.slice(1)) || PAGES[0];
   const Page = page[2];
   return <div className="app">
